@@ -55,6 +55,11 @@ export type PracticumSession = {
   startTime: string;
   endTime: string;
   status: SessionStatus;
+  labName?: string;
+  labLatitude?: number;
+  labLongitude?: number;
+  radiusMeters?: number;
+  maxAccuracyMeters?: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -70,6 +75,11 @@ export type PracticalSession = {
   status: SessionStatus;
   classId?: string;
   assistantUid?: string;
+  labName?: string;
+  labLatitude?: number;
+  labLongitude?: number;
+  radiusMeters?: number;
+  maxAccuracyMeters?: number;
 };
 
 export type AttendanceRecord = {
@@ -80,6 +90,12 @@ export type AttendanceRecord = {
   studentEmail?: string;
   studentId: string;
   attendanceTime: string;
+  status?: 'hadir';
+  checkedInAt?: string;
+  distanceMeters?: number;
+  locationAccuracyMeters?: number;
+  locationValidated?: boolean;
+  radiusMeters?: number;
   timestamp?: string;
 };
 

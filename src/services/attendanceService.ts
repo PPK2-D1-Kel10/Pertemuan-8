@@ -1,93 +1,90 @@
-import {
-  runTransaction,
-  query,
-  where,
-  onSnapshot,
-  serverTimestamp,
-  type Unsubscribe,
-} from 'firebase/firestore';
-import { db } from '@/config/firebase';
-import { getSprint2Collection, getSprint2Doc } from '@/services/firestorePaths';
+import { query, where, onSnapshot, type Unsubscribe } from 'firebase/firestore';
+import { auth } from '@/config/firebase';
+import { getBackendBaseUrl } from '@/services/aiService';
+import { getP8Collection } from '@/services/firestorePaths';
 import type { AttendanceRecord, SessionRecap } from '@/types';
-import { formatAttendanceTime } from '@/utils/attendanceValidation';
 
-export async function recordAttendance(params: {
+function mapAttendanceDoc(id: string, d: any): AttendanceRecord {
+  return {
+    id,
+    sessionId: d.sessionId || '',
+    studentUid: d.studentUid || '',
+    studentName: d.studentName || '',
+    studentEmail: d.studentEmail || '',
+    studentId: d.studentId,
+    attendanceTime: d.attendanceTime || '',
+    status: d.status || 'hadir',
+    checkedInAt: d.checkedInAt || '',
+    distanceMeters: typeof d.distanceMeters === 'number' ? d.distanceMeters : undefined,
+    locationAccuracyMeters:
+      typeof d.locationAccuracyMeters === 'number' ? d.locationAccuracyMeters : undefined,
+    locationValidated: typeof d.locationValidated === 'boolean' ? d.locationValidated : undefined,
+    radiusMeters: typeof d.radiusMeters === 'number' ? d.radiusMeters : undefined,
+    timestamp: d.timestamp?.toDate ? d.timestamp.toDate().toISOString() : d.timestamp || '',
+  };
+}
+
+/**
+ * Mengirim permintaan presensi ke backend tepercaya Pertemuan-8 (/api/attendance/check-in).
+ * Tidak mengizinkan bypass tulis langsung dari klien tanpa validasi lokasi server-side.
+ */
+export async function recordAttendanceWithLocation(params: {
   sessionId: string;
-  studentUid: string;
-  studentName: string;
-  studentEmail: string;
-  studentNim?: string;
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number;
+  timestampMs: number;
 }): Promise<AttendanceRecord> {
-  const { sessionId, studentUid, studentName, studentEmail, studentNim } = params;
-
-  if (!sessionId || !studentUid) {
-    throw new Error('Identitas sesi atau praktikan tidak valid.');
+  const baseUrl = getBackendBaseUrl();
+  if (!baseUrl) {
+    throw new Error(
+      'Backend validasi presensi lokasi belum tersedia pada jaringan ini. Jalankan melalui demo laptop (localhost) atau konfigurasi EXPO_PUBLIC_BACKEND_URL HTTPS.'
+    );
   }
 
-  const attendanceDocId = `${sessionId}_${studentUid}`;
-  const attendanceRef = getSprint2Doc('attendance', attendanceDocId);
-  const sessionRef = getSprint2Doc('sessions', sessionId);
-  const leaveRef = getSprint2Doc('leaveRequests', attendanceDocId);
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('Sesi autentikasi tidak ditemukan. Silakan masuk kembali.');
+  }
 
-  // Atomic transaction to ensure anti-duplicate, session status check, and conflict prevention
-  const resultTime = await runTransaction(db, async (transaction) => {
-    // 1. Check session state
-    const sessionSnap = await transaction.get(sessionRef);
-    if (!sessionSnap.exists()) {
-      throw new Error('Sesi praktikum tidak ditemukan.');
-    }
-    const sessionData = sessionSnap.data();
-    if (sessionData.status !== 'open') {
-      if (sessionData.status === 'closed') {
-        throw new Error('Presensi gagal: Sesi praktikum sudah ditutup.');
-      }
-      throw new Error('Presensi gagal: Sesi praktikum belum dibuka oleh asisten.');
-    }
+  const idToken = await currentUser.getIdToken();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
 
-    // 2. Check if attendance already recorded (anti-duplicate)
-    const attendanceSnap = await transaction.get(attendanceRef);
-    if (attendanceSnap.exists()) {
-      throw new Error('Anda sudah melakukan presensi pada sesi ini.');
-    }
-
-    // 3. Check if approved leave request exists for this session (conflict prevention)
-    const leaveSnap = await transaction.get(leaveRef);
-    if (leaveSnap.exists()) {
-      const leaveData = leaveSnap.data();
-      if (leaveData.status === 'approved') {
-        throw new Error('Presensi ditolak karena Anda telah memiliki izin yang disetujui pada sesi ini.');
-      }
-    }
-
-    // Format current Jakarta WIB time
-    const now = new Date();
-    const timeFormatted = `${formatAttendanceTime(now)} WIB`;
-
-    // 4. Record attendance
-    transaction.set(attendanceRef, {
-      sessionId,
-      studentUid,
-      studentName: studentName.trim(),
-      studentEmail: studentEmail.trim().toLowerCase(),
-      studentId: studentNim || studentEmail.split('@')[0],
-      attendanceTime: timeFormatted,
-      status: 'hadir',
-      timestamp: serverTimestamp(),
+  try {
+    const response = await fetch(`${baseUrl}/api/attendance/check-in`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        sessionId: params.sessionId,
+        latitude: params.latitude,
+        longitude: params.longitude,
+        accuracyMeters: params.accuracyMeters,
+        timestampMs: params.timestampMs,
+      }),
+      signal: controller.signal,
     });
 
-    return timeFormatted;
-  });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data?.error || `Presensi gagal diproses (HTTP ${response.status}).`);
+    }
 
-  return {
-    id: attendanceDocId,
-    sessionId,
-    studentUid,
-    studentName,
-    studentEmail,
-    studentId: studentNim || studentEmail.split('@')[0],
-    attendanceTime: resultTime,
-    timestamp: new Date().toISOString(),
-  };
+    return data as AttendanceRecord;
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Presensi belum tersimpan. Permintaan ke server melebihi batas waktu.');
+    }
+    if (err?.message?.includes('Failed to fetch') || err?.message?.includes('Network request failed')) {
+      throw new Error('Presensi belum tersimpan. Periksa koneksi internet dan server backend lalu coba kembali.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function subscribeSessionAttendance(
@@ -95,23 +92,11 @@ export function subscribeSessionAttendance(
   callback: (records: AttendanceRecord[]) => void,
   onError?: (error: Error) => void
 ): Unsubscribe {
-  const q = query(getSprint2Collection('attendance'), where('sessionId', '==', sessionId));
+  const q = query(getP8Collection('attendance'), where('sessionId', '==', sessionId));
   return onSnapshot(
     q,
     (snapshot) => {
-      const list: AttendanceRecord[] = snapshot.docs.map((dSnap) => {
-        const d = dSnap.data();
-        return {
-          id: dSnap.id,
-          sessionId: d.sessionId || '',
-          studentUid: d.studentUid || '',
-          studentName: d.studentName || '',
-          studentEmail: d.studentEmail || '',
-          studentId: d.studentId,
-          attendanceTime: d.attendanceTime || '',
-          timestamp: d.timestamp?.toDate ? d.timestamp.toDate().toISOString() : (d.timestamp || ''),
-        };
-      });
+      const list = snapshot.docs.map((dSnap) => mapAttendanceDoc(dSnap.id, dSnap.data()));
       callback(list);
     },
     (error) => {
@@ -126,27 +111,39 @@ export function subscribeStudentAttendance(
   callback: (records: AttendanceRecord[]) => void,
   onError?: (error: Error) => void
 ): Unsubscribe {
-  const q = query(getSprint2Collection('attendance'), where('studentUid', '==', studentUid));
+  const q = query(getP8Collection('attendance'), where('studentUid', '==', studentUid));
   return onSnapshot(
     q,
     (snapshot) => {
-      const list: AttendanceRecord[] = snapshot.docs.map((dSnap) => {
-        const d = dSnap.data() as any;
-        return {
-          id: dSnap.id,
-          sessionId: d.sessionId || '',
-          studentUid: d.studentUid || '',
-          studentName: d.studentName || '',
-          studentEmail: d.studentEmail || '',
-          studentId: d.studentId,
-          attendanceTime: d.attendanceTime || '',
-          timestamp: d.timestamp?.toDate ? d.timestamp.toDate().toISOString() : (d.timestamp || ''),
-        };
-      });
+      const list = snapshot.docs.map((dSnap) => mapAttendanceDoc(dSnap.id, dSnap.data()));
       callback(list);
     },
     (error) => {
       console.warn('attendanceService snapshot error:', error?.message);
+      if (onError) onError(error);
+    }
+  );
+}
+
+export function subscribeAssistantAttendance(
+  sessionIds: string[],
+  callback: (records: AttendanceRecord[]) => void,
+  onError?: (error: Error) => void
+): Unsubscribe {
+  if (!sessionIds.length) {
+    callback([]);
+    return () => {};
+  }
+  const chunk = sessionIds.slice(0, 10);
+  const q = query(getP8Collection('attendance'), where('sessionId', 'in', chunk));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((dSnap) => mapAttendanceDoc(dSnap.id, dSnap.data()));
+      callback(list);
+    },
+    (error) => {
+      console.warn('subscribeAssistantAttendance snapshot error:', error?.message);
       if (onError) onError(error);
     }
   );

@@ -7,10 +7,14 @@ import {
 } from 'firebase/firestore';
 import { db } from '@/config/firebase';
 
-export const SPRINT2_ROOT_COLLECTION = 'sprint2Data';
-export const SPRINT2_APP_DOC = 'app';
+export const PERTEMUAN8_ROOT_COLLECTION = 'pertemuan8Data';
+export const PERTEMUAN8_APP_DOC = 'app';
 
-export type Sprint2SubCollection =
+// Backward-compatible constants for shared helpers
+export const SPRINT2_ROOT_COLLECTION = PERTEMUAN8_ROOT_COLLECTION;
+export const SPRINT2_APP_DOC = PERTEMUAN8_APP_DOC;
+
+export type P8SubCollection =
   | 'users'
   | 'classes'
   | 'enrollments'
@@ -18,25 +22,30 @@ export type Sprint2SubCollection =
   | 'attendance'
   | 'leaveRequests';
 
+export type Sprint2SubCollection = P8SubCollection;
+
 /**
  * Returns a typed CollectionReference pointing to:
- * /sprint2Data/app/{subCollection}
+ * /pertemuan8Data/app/{subCollection}
  */
-export function getSprint2Collection(
-  subCollection: Sprint2SubCollection,
+export function getP8Collection(
+  subCollection: P8SubCollection,
   database: Firestore = db
 ): CollectionReference {
-  return collection(database, SPRINT2_ROOT_COLLECTION, SPRINT2_APP_DOC, subCollection);
+  return collection(database, PERTEMUAN8_ROOT_COLLECTION, PERTEMUAN8_APP_DOC, subCollection);
 }
 
 /**
  * Returns a typed DocumentReference pointing to:
- * /sprint2Data/app/{subCollection}/{docId}
+ * /pertemuan8Data/app/{subCollection}/{docId}
  */
-export function getSprint2Doc(
-  subCollection: Sprint2SubCollection,
+export function getP8Doc(
+  subCollection: P8SubCollection,
   docId: string,
   database: Firestore = db
 ): DocumentReference {
-  return doc(database, SPRINT2_ROOT_COLLECTION, SPRINT2_APP_DOC, subCollection, docId);
+  return doc(database, PERTEMUAN8_ROOT_COLLECTION, PERTEMUAN8_APP_DOC, subCollection, docId);
 }
+
+export const getSprint2Collection = getP8Collection;
+export const getSprint2Doc = getP8Doc;

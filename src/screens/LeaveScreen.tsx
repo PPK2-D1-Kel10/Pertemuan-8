@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Button, Card, EmptyState, Icon, Screen, StatusBadge } from '@/components/UI';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AlertBanner, AppModal, Button, Card, EmptyState, Icon, Input, Screen, StatusBadge } from '@/components/UI';
 import { useAuth } from '@/context/AuthContext';
 import {
   reviewLeaveRequest,
@@ -11,7 +11,7 @@ import {
 import { checkGeminiBackendHealth, type GeminiBackendHealth } from '@/services/aiService';
 import { subscribeSessions } from '@/services/sessionService';
 import { ds } from '@/styles/dashboard';
-import { glassTheme } from '@/styles/theme';
+import { academicTheme } from '@/styles/theme';
 import type { LeaveRequest, PracticumSession } from '@/types';
 
 export default function LeaveScreen() {
@@ -242,9 +242,10 @@ export default function LeaveScreen() {
         </View>
 
         {feedbackMessage ? (
-          <View style={feedbackMessage.type === 'success' ? ds.success : ds.notice}>
-            <Text style={feedbackMessage.type === 'success' ? ds.successText : ds.noticeText}>{feedbackMessage.text}</Text>
-          </View>
+          <AlertBanner
+            type={feedbackMessage.type === 'success' ? 'success' : 'error'}
+            message={feedbackMessage.text}
+          />
         ) : null}
 
         {filteredAssistantList.length ? (
@@ -298,45 +299,33 @@ export default function LeaveScreen() {
         )}
 
         {/* Confirmation & Review Notes Dialog Modal */}
-        <Modal visible={!!reviewingItem} transparent animationType="fade" onRequestClose={() => setReviewingItem(null)}>
-          <View style={styles.overlay}>
-            <Pressable style={ds.scrim} onPress={() => setReviewingItem(null)} />
-            <View style={styles.dialog}>
-              <ScrollView contentContainerStyle={styles.dialogContent}>
-                <Text style={ds.cardTitle}>
-                  {reviewingItem?.decision === 'approved' ? 'Setujui Pengajuan Izin?' : 'Tolak Pengajuan Izin?'}
-                </Text>
-                <Text style={ds.subtitle}>
-                  Praktikan: {reviewingItem?.request.studentName} ({reviewingItem?.request.studentEmail})
-                </Text>
-                <Text style={ds.small}>Sesi: {reviewingItem?.request.practicumName}</Text>
+        <AppModal
+          visible={!!reviewingItem}
+          title={reviewingItem?.decision === 'approved' ? 'Setujui Pengajuan Izin?' : 'Tolak Pengajuan Izin?'}
+          onClose={() => setReviewingItem(null)}
+        >
+          <Text style={ds.subtitle}>
+            Praktikan: {reviewingItem?.request.studentName} ({reviewingItem?.request.studentEmail})
+          </Text>
+          <Text style={ds.small}>Sesi: {reviewingItem?.request.practicumName}</Text>
 
-                <View style={ds.loginField}>
-                  <Text style={ds.loginLabel}>Catatan Pemeriksaan (Opsional):</Text>
-                  <View style={ds.passwordRow}>
-                    <TextInput
-                      style={ds.loginInput}
-                      placeholder="Masukkan catatan untuk praktikan..."
-                      placeholderTextColor="#E0E5F4"
-                      value={reviewNotes}
-                      onChangeText={setReviewNotes}
-                      multiline
-                    />
-                  </View>
-                </View>
+          <Input
+            label="Catatan Pemeriksaan (Opsional)"
+            placeholder="Masukkan catatan untuk praktikan..."
+            value={reviewNotes}
+            onChangeText={setReviewNotes}
+            multiline
+          />
 
-                <Button
-                  label={reviewingItem?.decision === 'approved' ? 'Konfirmasi Terima Izin' : 'Konfirmasi Tolak Izin'}
-                  variant={reviewingItem?.decision === 'approved' ? 'primary' : 'danger'}
-                  onPress={handleReviewDecision}
-                  loading={actionLoading}
-                  disabled={actionLoading}
-                />
-                <Button label="Batal" variant="secondary" onPress={() => setReviewingItem(null)} />
-              </ScrollView>
-            </View>
-          </View>
-        </Modal>
+          <Button
+            label={reviewingItem?.decision === 'approved' ? 'Konfirmasi Terima Izin' : 'Konfirmasi Tolak Izin'}
+            variant={reviewingItem?.decision === 'approved' ? 'primary' : 'danger'}
+            onPress={handleReviewDecision}
+            loading={actionLoading}
+            disabled={actionLoading}
+          />
+          <Button label="Batal" variant="secondary" onPress={() => setReviewingItem(null)} />
+        </AppModal>
       </Screen>
     );
   }
@@ -366,9 +355,10 @@ export default function LeaveScreen() {
       </View>
 
       {feedbackMessage ? (
-        <View style={feedbackMessage.type === 'success' ? ds.success : ds.notice}>
-          <Text style={feedbackMessage.type === 'success' ? ds.successText : ds.noticeText}>{feedbackMessage.text}</Text>
-        </View>
+        <AlertBanner
+          type={feedbackMessage.type === 'success' ? 'success' : 'error'}
+          message={feedbackMessage.text}
+        />
       ) : null}
 
       {studentTab === 'form' ? (
@@ -382,41 +372,34 @@ export default function LeaveScreen() {
           <View style={ds.loginField}>
             <Text style={ds.loginLabel}>Pilih Sesi Praktikum:</Text>
             <View style={{ gap: 8, marginTop: 4 }}>
-              {sessions.map((s) => (
-                <Pressable
-                  key={s.id}
-                  onPress={() => setSelectedSessionId(s.id)}
-                  style={[
-                    styles.sessionSelectCard,
-                    selectedSessionId === s.id && styles.sessionSelected,
-                  ]}
-                >
-                  <Text style={[styles.sessionSelectTitle, selectedSessionId === s.id && { color: '#FFFFFF' }]}>
-                    {s.practicumName} - {s.className}
-                  </Text>
-                  <Text style={ds.small}>
-                    Tanggal: {s.date} ({s.startTime} - {s.endTime} WIB) / Status: {s.status}
-                  </Text>
-                </Pressable>
-              ))}
+              {sessions.map((s) => {
+                const selected = selectedSessionId === s.id;
+                return (
+                  <Pressable
+                    key={s.id}
+                    accessibilityRole="button"
+                    onPress={() => setSelectedSessionId(s.id)}
+                    style={[styles.sessionSelectCard, selected && styles.sessionSelected]}
+                  >
+                    <Text style={[styles.sessionSelectTitle, selected && { color: '#FFFFFF' }]}>
+                      {s.practicumName} - {s.className}
+                    </Text>
+                    <Text style={[ds.small, selected && { color: academicTheme.primarySoft }]}>
+                      Tanggal: {s.date} ({s.startTime} - {s.endTime} WIB) • Status: {s.status}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
           </View>
 
-          {/* Reason Input */}
-          <View style={ds.loginField}>
-            <Text style={ds.loginLabel}>Alasan Tidak Hadir:</Text>
-            <View style={[ds.passwordRow, { minHeight: 90 }]}>
-              <TextInput
-                style={[ds.loginInput, { minHeight: 80, textAlignVertical: 'top' }]}
-                placeholder="Jelaskan alasan izin Anda (misal: sakit demam rawat jalan, ada lomba mewakili kampus, dsb.)"
-                placeholderTextColor="#E0E5F4"
-                value={reason}
-                onChangeText={setReason}
-                multiline
-                numberOfLines={3}
-              />
-            </View>
-          </View>
+          <Input
+            label="Alasan Tidak Hadir"
+            placeholder="Jelaskan alasan izin Anda (misal: sakit demam rawat jalan, ada lomba mewakili kampus, dsb.)"
+            value={reason}
+            onChangeText={setReason}
+            multiline
+          />
 
           <Button
             label="Kirim Pengajuan Izin"
@@ -461,32 +444,21 @@ export default function LeaveScreen() {
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
-  dialog: {
-    width: '100%',
-    maxWidth: 480,
-    maxHeight: '90%',
-    backgroundColor: glassTheme.drawer,
-    borderRadius: 28,
-    borderWidth: 1,
-    borderColor: glassTheme.border,
-  },
-  dialogContent: { padding: 24, gap: 16 },
   sessionSelectCard: {
     padding: 14,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 12,
+    backgroundColor: academicTheme.surfaceMuted,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
+    borderColor: academicTheme.border,
   },
   sessionSelected: {
-    backgroundColor: glassTheme.primary,
-    borderColor: '#95BDF4',
+    backgroundColor: academicTheme.primary,
+    borderColor: academicTheme.primaryHover,
   },
   sessionSelectTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#E0E5F4',
+    color: academicTheme.text,
     marginBottom: 4,
   },
 });

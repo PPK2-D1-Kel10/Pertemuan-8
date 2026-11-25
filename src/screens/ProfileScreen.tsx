@@ -1,9 +1,10 @@
 import { router } from 'expo-router';
 import { Text, View } from 'react-native';
-import { Button, Card, Icon, Screen, StatusBadge } from '@/components/UI';
+import { AlertBanner, Button, Card, Icon, Screen, StatusBadge } from '@/components/UI';
 import { useAuth } from '@/context/AuthContext';
 import { useDemo } from '@/context/DemoContext';
 import { ds } from '@/styles/dashboard';
+import { academicTheme } from '@/styles/theme';
 
 export default function ProfileScreen() {
   const { user, profile, isAssistant, logout } = useAuth();
@@ -29,7 +30,7 @@ export default function ProfileScreen() {
       <Card>
         <View style={ds.sessionHeader}>
           <View style={ds.loginAvatar}>
-            <Icon name="person" size={36} color="#1465CF" />
+            <Icon name="person" size={34} color={academicTheme.primary} />
           </View>
           <View style={ds.grow}>
             <Text style={ds.cardTitle}>{displayName}</Text>
@@ -71,18 +72,18 @@ export default function ProfileScreen() {
       <Card>
         <Text style={ds.cardTitle}>Prosedur Keamanan Otorisasi Peran</Text>
         <Text style={ds.subtitle}>
-          Sesuai aturan keamanan Sprint 2, tidak ada pintu belakang (backdoor) untuk memilih atau mengubah peran menjadi Asisten dari sisi aplikasi klien.
+          Tidak ada pintu belakang (backdoor) untuk memilih atau mengubah peran menjadi Asisten dari sisi aplikasi klien. Presensi lokasi juga diverifikasi langsung oleh backend tepercaya.
         </Text>
 
-        <View style={ds.notice}>
-          <Text style={[ds.noticeText, { fontWeight: '700' }]}>Cara Mengangkat Akun Menjadi Asisten:</Text>
-          <Text style={ds.noticeText}>
-            1. Buka Firebase Console &gt; Firestore Database &gt; Koleksi users.{'\n'}
-            2. Temukan dokumen dengan ID UID pengguna yang bersangkutan.{'\n'}
-            3. Ubah field &quot;role&quot; dari &quot;praktikan&quot; menjadi &quot;asisten&quot;.{'\n'}
-            4. Atau jalankan skrip seed aman pada lingkungan terotorisasi: npm run seed
-          </Text>
-        </View>
+        <AlertBanner
+          type="info"
+          message={
+            'Cara Mengangkat Akun Menjadi Asisten:\n' +
+            '1. Buka Firebase Console > Firestore Database > pertemuan8Data/app/users.\n' +
+            '2. Temukan dokumen dengan ID UID pengguna yang bersangkutan.\n' +
+            '3. Ubah field "role" dari "praktikan" menjadi "asisten".'
+          }
+        />
 
         <Text style={ds.small}>
           Perubahan peran oleh Administrator di Firebase Console akan langsung tersinkronisasi secara real-time ke aplikasi tanpa perlu login ulang.

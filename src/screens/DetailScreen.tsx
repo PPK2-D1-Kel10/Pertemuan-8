@@ -1,60 +1,37 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
-import { Button, Card, EmptyState, Screen, SessionCard, StatusBadge } from '@/components/UI';
+import { AlertBanner, Button, Card, EmptyState, Screen, SessionCard, StatusBadge } from '@/components/UI';
 import { useAuth } from '@/context/AuthContext';
-import { useDemo } from '@/context/DemoContext';
 import { subscribeSessionAttendance } from '@/services/attendanceService';
-import { subscribeSessionLeaveRequests } from '@/services/leaveService';
+import { subscribeSessionLeaveRequests, subscribeStudentLeaveRequests } from '@/services/leaveService';
 import { closeSession, openSession, subscribeSessionDetail } from '@/services/sessionService';
 import { ds } from '@/styles/dashboard';
 import type { AttendanceRecord, LeaveRequest, PracticumSession } from '@/types';
 import { getSessionStatusLabel } from '@/types';
-import StudentAttendanceScreen from '@/screens/StudentAttendanceScreen';
+import { DEFAULT_MAX_ACCURACY_METERS, DEFAULT_RADIUS_METERS } from '@/utils/locationValidation';
 
 export default function DetailScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const { user, isAssistant } = useAuth();
-  const { state: demoState, dispatch: demoDispatch } = useDemo();
+  const sessionId = id || '';
+  const { user, isAssistant, isStudent } = useAuth();
 
   const [session, setSession] = useState<PracticumSession | null>(null);
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [leaveRecords, setLeaveRecords] = useState<LeaveRequest[]>([]);
+  const [myLeaveApproved, setMyLeaveApproved] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  const [feedbackError, setFeedbackError] = useState('');
 
-  const sessionId = id || '';
-
-  // Subscribe to live session detail from Firestore
   useEffect(() => {
     if (!user || !sessionId) return;
     const unsub = subscribeSessionDetail(sessionId, (liveSession) => {
-      if (liveSession) {
-        setSession(liveSession);
-      } else {
-        // Fallback to demo state
-        const demoItem = demoState.sessions.find((s) => s.id === sessionId);
-        if (demoItem) {
-          setSession({
-            id: demoItem.id,
-            classId: demoItem.id,
-            className: demoItem.className,
-            practicumName: demoItem.practicalName,
-            assistantUid: 'asisten_demo',
-            date: demoItem.date,
-            startTime: demoItem.startTime,
-            endTime: demoItem.endTime,
-            status: demoItem.status,
-            createdAt: '',
-            updatedAt: '',
-          });
-        }
-      }
+      setSession(liveSession);
     });
     return () => unsub();
-  }, [user, sessionId, demoState.sessions]);
+  }, [user, sessionId]);
 
-  // Subscribe to live attendance
   useEffect(() => {
     if (!user || !sessionId) return;
     const unsub = subscribeSessionAttendance(sessionId, (list) => {
@@ -63,23 +40,29 @@ export default function DetailScreen() {
     return () => unsub();
   }, [user, sessionId]);
 
-  // Subscribe to live leave requests
   useEffect(() => {
     if (!user || !sessionId) return;
-    const unsub = subscribeSessionLeaveRequests(sessionId, (list) => {
-      setLeaveRecords(list);
+    if (isAssistant) {
+      const unsub = subscribeSessionLeaveRequests(sessionId, (list) => {
+        setLeaveRecords(list);
+      });
+      return () => unsub();
+    }
+    const unsub = subscribeStudentLeaveRequests(user.uid, (leaves) => {
+      const match = leaves.find((l) => l.sessionId === sessionId && l.status === 'approved');
+      setMyLeaveApproved(Boolean(match));
     });
     return () => unsub();
-  }, [user, sessionId]);
+  }, [user, sessionId, isAssistant]);
 
   const handleOpenSession = async () => {
     if (!session) return;
     setActionLoading(true);
+    setFeedbackError('');
     try {
       await openSession(session.id);
-      demoDispatch({ type: 'open', sessionId: session.id });
-    } catch {
-      demoDispatch({ type: 'open', sessionId: session.id });
+    } catch (err: any) {
+      setFeedbackError(err?.message || 'Gagal membuka sesi presensi.');
     } finally {
       setActionLoading(false);
     }
@@ -88,122 +71,145 @@ export default function DetailScreen() {
   const handleCloseSession = async () => {
     if (!session) return;
     setActionLoading(true);
+    setFeedbackError('');
     try {
       await closeSession(session.id);
-      demoDispatch({ type: 'close', sessionId: session.id });
       setConfirmClose(false);
-    } catch {
-      demoDispatch({ type: 'close', sessionId: session.id });
-      setConfirmClose(false);
+    } catch (err: any) {
+      setFeedbackError(err?.message || 'Gagal menutup sesi presensi.');
     } finally {
       setActionLoading(false);
     }
   };
 
-  const assistant = user ? isAssistant : demoState.role === 'Asisten';
-  const statusLabel = session ? getSessionStatusLabel(session.status) : 'Belum Dibuka';
+  if (!session) {
+    return (
+      <Screen title="Detail Sesi" subtitle="Informasi pelaksanaan dan lokasi praktikum.">
+        <EmptyState message="Sesi tidak ditemukan atau sedang dimuat dari Cloud Firestore." />
+        <Button label="Kembali ke Jadwal" variant="secondary" onPress={() => router.replace('/schedule')} />
+      </Screen>
+    );
+  }
+
+  const statusLabel = getSessionStatusLabel(session.status);
+  const isOpen = statusLabel === 'Berlangsung';
+  const isClosed = statusLabel === 'Selesai';
+  const isScheduled = statusLabel === 'Belum Dibuka';
+  const myAttendance = attendanceRecords.find((r) => r.studentUid === user?.uid);
+
+  const presentCount = attendanceRecords.length;
+  const approvedLeavesCount = leaveRecords.filter((l) => l.status === 'approved').length;
 
   return (
-    <Screen title="Detail Sesi" subtitle="Informasi praktikum dan status kehadiran real-time.">
-      {session ? (
-        <>
-          <SessionCard
-            session={{
-              id: session.id,
-              practicalName: session.practicumName,
-              className: session.className,
-              date: session.date,
-              startTime: session.startTime,
-              endTime: session.endTime,
-              status: statusLabel,
-            }}
+    <Screen title="Detail Sesi" subtitle="Informasi pelaksanaan, lokasi laboratorium, dan akses ke halaman presensi.">
+      <SessionCard
+        session={{
+          id: session.id,
+          practicalName: session.practicumName,
+          className: session.className,
+          date: session.date,
+          startTime: session.startTime,
+          endTime: session.endTime,
+          status: statusLabel,
+          labName: session.labName,
+          radiusMeters: session.radiusMeters,
+        }}
+        onPress={() => {}}
+      />
+
+      {/* Informasi Lokasi Laboratorium (Tanpa koordinat mentah untuk Praktikan) */}
+      <Card>
+        <Text style={ds.cardTitle}>Konfigurasi Lokasi Presensi</Text>
+        <View style={ds.wrap}>
+          <Text style={ds.small}>
+            Laboratorium: <Text style={{ fontWeight: '700' }}>{session.labName || 'Belum Dikonfigurasi'}</Text>
+          </Text>
+          <Text style={ds.small}>
+            Radius Presensi: <Text style={{ fontWeight: '700' }}>{session.radiusMeters ?? DEFAULT_RADIUS_METERS} meter</Text>
+          </Text>
+          <Text style={ds.small}>
+            Batas Akurasi: <Text style={{ fontWeight: '700' }}>{session.maxAccuracyMeters ?? DEFAULT_MAX_ACCURACY_METERS} meter</Text>
+          </Text>
+        </View>
+      </Card>
+
+      {feedbackError ? <AlertBanner type="error" message={feedbackError} /> : null}
+
+      {/* Praktikan: hanya informasi + tombol menuju halaman presensi khusus /attendance/[sessionId] */}
+      {isStudent ? (
+        <Card>
+          <Text style={ds.cardTitle}>Presensi Berbasis Lokasi</Text>
+          {myAttendance ? (
+            <AlertBanner
+              type="success"
+              message={`Anda sudah tercatat hadir pada ${myAttendance.attendanceTime}${typeof myAttendance.distanceMeters === 'number' ? ` (${myAttendance.distanceMeters} m dari lab)` : ''}.`}
+            />
+          ) : myLeaveApproved ? (
+            <AlertBanner type="warning" message="Izin Anda telah disetujui pada sesi ini." />
+          ) : (
+            <Text style={ds.small}>
+              Pencatatan kehadiran dilakukan melalui halaman khusus presensi yang memverifikasi jarak perangkat terhadap laboratorium secara real-time.
+            </Text>
+          )}
+          <Button
+            label={myAttendance ? 'Lihat Halaman Presensi' : 'Buka Halaman Presensi'}
+            onPress={() => router.push({ pathname: '/attendance/[sessionId]', params: { sessionId: session.id } })}
           />
+        </Card>
+      ) : null}
 
-          {assistant ? (
-            <Card>
-              <Text style={ds.cardTitle}>Kontrol Sesi Presensi</Text>
-              <Text style={ds.subtitle}>
-                {statusLabel === 'Belum Dibuka'
-                  ? 'Buka sesi agar praktikan dapat mencatat kehadiran.'
-                  : statusLabel === 'Berlangsung'
-                  ? 'Presensi sedang dibuka. Tutup sesi setelah praktikum selesai.'
-                  : 'Sesi sudah ditutup. Catatan kehadiran tetap tersimpan.'}
-              </Text>
-
-              {statusLabel === 'Belum Dibuka' && (
-                <Button label="Buka Sesi Presensi" onPress={handleOpenSession} loading={actionLoading} />
-              )}
-
-              {statusLabel === 'Berlangsung' &&
-                (!confirmClose ? (
-                  <Button label="Tutup Sesi" variant="danger" onPress={() => setConfirmClose(true)} />
-                ) : (
-                  <View style={{ gap: 12 }}>
-                    <Text style={ds.noticeText}>
-                      Tutup sesi sekarang? Praktikan tidak dapat melakukan presensi lagi setelah sesi ditutup.
-                    </Text>
+      {/* Asisten: Kontrol Sesi & Rekap Ringkas */}
+      {isAssistant ? (
+        <>
+          <Card>
+            <Text style={ds.cardTitle}>Kontrol Status Sesi</Text>
+            {isScheduled ? (
+              <>
+                <Text style={ds.small}>Buka sesi presensi agar Praktikan dapat melakukan check-in berbasis lokasi.</Text>
+                <Button label="Buka Presensi" onPress={handleOpenSession} loading={actionLoading} disabled={actionLoading} />
+              </>
+            ) : null}
+            {isOpen &&
+              (confirmClose ? (
+                <View style={ds.notice}>
+                  <Text style={ds.noticeText}>
+                    Tutup sesi {session.practicumName}? Sesi yang sudah ditutup tidak dapat dibuka kembali.
+                  </Text>
+                  <View style={ds.wrap}>
                     <Button
                       label="Ya, Tutup Sesi"
                       variant="danger"
                       onPress={handleCloseSession}
                       loading={actionLoading}
+                      disabled={actionLoading}
                     />
                     <Button label="Batal" variant="secondary" onPress={() => setConfirmClose(false)} />
                   </View>
-                ))}
-            </Card>
-          ) : (
-            <StudentAttendanceScreen key={session.id} sessionId={session.id} />
-          )}
-
-          {/* Assistant: Real-Time Attendees & Leave List */}
-          {assistant && (
-            <>
-              <Text style={ds.sectionTitle}>Peserta Hadir ({attendanceRecords.length})</Text>
-              {attendanceRecords.length ? (
-                attendanceRecords.map((record) => (
-                  <Card key={record.id}>
-                    <View style={ds.row}>
-                      <View style={ds.grow}>
-                        <Text style={ds.cardTitle}>{record.studentName}</Text>
-                        <Text style={ds.small}>{record.studentEmail || `NIM ${record.studentId}`}</Text>
-                      </View>
-                      <StatusBadge status="Hadir" />
-                    </View>
-                    <Text style={ds.small}>Presensi: {record.attendanceTime}</Text>
-                  </Card>
-                ))
+                </View>
               ) : (
-                <EmptyState message="Belum ada peserta yang melakukan presensi pada sesi ini." />
-              )}
+                <Button label="Tutup Presensi" variant="danger" onPress={() => setConfirmClose(true)} />
+              ))}
+            {isClosed ? (
+              <AlertBanner type="info" message="Sesi telah ditutup permanen. Data kehadiran tersimpan di rekap Asisten." />
+            ) : null}
+          </Card>
 
-              {leaveRecords.length ? (
-                <>
-                  <Text style={[ds.sectionTitle, { marginTop: 14 }]}>Pengajuan Izin Sesi Ini ({leaveRecords.length})</Text>
-                  {leaveRecords.map((l) => (
-                    <Card key={l.id}>
-                      <View style={ds.row}>
-                        <View style={ds.grow}>
-                          <Text style={ds.cardTitle}>{l.studentName}</Text>
-                          <Text style={ds.small}>{l.reason}</Text>
-                        </View>
-                        <StatusBadge
-                          status={l.status === 'approved' ? 'Diterima' : l.status === 'rejected' ? 'Ditolak' : 'Menunggu'}
-                        />
-                      </View>
-                      {l.aiCategory ? (
-                        <Text style={ds.small}>AI: {l.aiCategory}</Text>
-                      ) : null}
-                    </Card>
-                  ))}
-                </>
-              ) : null}
-            </>
-          )}
+          <Card>
+            <View style={[ds.row, { justifyContent: 'space-between' }]}>
+              <Text style={ds.cardTitle}>Ringkasan Kehadiran Sesi</Text>
+              <StatusBadge status={`${presentCount} Hadir`} />
+            </View>
+            <Text style={ds.small}>
+              Tercatat {presentCount} praktikan hadir tervalidasi lokasi • {approvedLeavesCount} izin disetujui.
+            </Text>
+            <Button
+              label="Buka Rekap Lengkap"
+              variant="secondary"
+              onPress={() => router.push({ pathname: '/history', params: { id: session.id } })}
+            />
+          </Card>
         </>
-      ) : (
-        <EmptyState message="Sesi praktikum tidak ditemukan." />
-      )}
+      ) : null}
 
       <Button label="Kembali ke Jadwal" variant="secondary" onPress={() => router.replace('/schedule')} />
     </Screen>

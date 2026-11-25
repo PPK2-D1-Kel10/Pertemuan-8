@@ -1,89 +1,419 @@
 import { StyleSheet, type TextStyle, type ViewStyle } from 'react-native';
-import { glassTheme as glass } from './theme';
+import { academicTheme as theme } from './theme';
 
-type ViewKeys = 'page' | 'header' | 'headerInner' | 'iconButton' | 'brand' | 'brandIcon' | 'avatar' | 'content' | 'column' | 'row' | 'wrap' | 'card' | 'hero' | 'stats' | 'stat' | 'actions' | 'action' | 'badge' | 'liveBadge' | 'doneBadge' | 'pendingBadge' | 'menuOverlay' | 'scrim' | 'drawer' | 'drawerTop' | 'menuItem' | 'menuActive' | 'divider' | 'grow' | 'button' | 'secondaryButton' | 'dangerButton' | 'disabled' | 'pressed' | 'sessionHeader' | 'progressTrack' | 'progressFill' | 'filters' | 'filter' | 'filterActive' | 'notice' | 'success' | 'loginPage' | 'orbOne' | 'orbTwo' | 'loginContent' | 'glass' | 'loginAvatar' | 'loginField' | 'passwordRow' | 'toggle' | 'roleCard';
-type TextKeys = 'brandText' | 'small' | 'title' | 'subtitle' | 'sectionTitle' | 'cardTitle' | 'statNumber' | 'statLabel' | 'heroTitle' | 'heroText' | 'eyebrow' | 'badgeText' | 'liveText' | 'doneText' | 'menuText' | 'menuActiveText' | 'buttonText' | 'secondaryText' | 'avatarText' | 'filterText' | 'filterActiveText' | 'noticeText' | 'successText' | 'loginTitle' | 'loginSubtitle' | 'loginLabel' | 'loginInput' | 'loginHint' | 'loginError';
+type ViewKeys =
+  | 'page'
+  | 'header'
+  | 'headerInner'
+  | 'iconButton'
+  | 'brand'
+  | 'brandIcon'
+  | 'avatar'
+  | 'content'
+  | 'column'
+  | 'row'
+  | 'wrap'
+  | 'card'
+  | 'hero'
+  | 'stats'
+  | 'stat'
+  | 'actions'
+  | 'action'
+  | 'badge'
+  | 'liveBadge'
+  | 'doneBadge'
+  | 'pendingBadge'
+  | 'errorBadge'
+  | 'menuOverlay'
+  | 'scrim'
+  | 'drawer'
+  | 'drawerTop'
+  | 'menuItem'
+  | 'menuActive'
+  | 'divider'
+  | 'grow'
+  | 'button'
+  | 'secondaryButton'
+  | 'dangerButton'
+  | 'successButton'
+  | 'disabled'
+  | 'pressed'
+  | 'sessionHeader'
+  | 'progressTrack'
+  | 'progressFill'
+  | 'filters'
+  | 'filter'
+  | 'filterActive'
+  | 'notice'
+  | 'success'
+  | 'errorBox'
+  | 'infoBox'
+  | 'loginPage'
+  | 'orbOne'
+  | 'orbTwo'
+  | 'loginContent'
+  | 'glass'
+  | 'loginAvatar'
+  | 'loginField'
+  | 'passwordRow'
+  | 'toggle'
+  | 'roleCard';
+
+type TextKeys =
+  | 'brandText'
+  | 'small'
+  | 'title'
+  | 'subtitle'
+  | 'sectionTitle'
+  | 'cardTitle'
+  | 'statNumber'
+  | 'statLabel'
+  | 'heroTitle'
+  | 'heroText'
+  | 'eyebrow'
+  | 'badgeText'
+  | 'liveText'
+  | 'doneText'
+  | 'errorBadgeText'
+  | 'menuText'
+  | 'menuActiveText'
+  | 'buttonText'
+  | 'secondaryText'
+  | 'avatarText'
+  | 'filterText'
+  | 'filterActiveText'
+  | 'noticeText'
+  | 'successText'
+  | 'errorText'
+  | 'infoText'
+  | 'loginTitle'
+  | 'loginSubtitle'
+  | 'loginLabel'
+  | 'loginInput'
+  | 'loginHint'
+  | 'loginError';
+
+const subtleShadow: ViewStyle = {
+  shadowColor: '#0F172A',
+  shadowOffset: { width: 0, height: 2 },
+  shadowOpacity: 0.05,
+  shadowRadius: 8,
+  elevation: 2,
+};
 
 export const ds = StyleSheet.create<Record<ViewKeys, ViewStyle> & Record<TextKeys, TextStyle>>({
-  page: { flex: 1, backgroundColor: glass.background, overflow: 'hidden' },
-  header: { backgroundColor: 'rgba(45,55,86,0.32)', borderBottomWidth: 1, borderBottomColor: glass.border },
-  headerInner: { width: '100%', maxWidth: 1200, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 14, gap: 14 },
-  iconButton: { width: 44, height: 44, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: glass.surfaceStrong, borderWidth: 1, borderColor: glass.border },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
-  brandIcon: { width: 36, height: 36, borderRadius: 11, backgroundColor: '#2563EB', alignItems: 'center', justifyContent: 'center' },
-  brandText: { color: glass.text, fontSize: 17, fontWeight: '800' },
-  avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: glass.surfaceStrong, borderWidth: 1, borderColor: glass.border, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { color: glass.text, fontSize: 14, fontWeight: '700' },
-  small: { fontSize: 12, color: glass.muted, lineHeight: 18 },
-  content: { padding: 20, alignItems: 'center', paddingBottom: 40 },
-  column: { width: '100%', maxWidth: 1120, gap: 22 },
+  page: { flex: 1, backgroundColor: theme.background },
+  header: {
+    backgroundColor: theme.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.border,
+  },
+  headerInner: {
+    width: '100%',
+    maxWidth: 1160,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 12,
+  },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: theme.surfaceMuted,
+    borderWidth: 1,
+    borderColor: theme.border,
+  },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 },
+  brandIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: theme.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandText: { color: theme.text, fontSize: 17, fontWeight: '800', letterSpacing: -0.2 },
+  avatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: theme.primarySoft,
+    borderWidth: 1,
+    borderColor: theme.primaryBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { color: theme.primary, fontSize: 13, fontWeight: '800' },
+
+  content: { padding: 16, alignItems: 'center', paddingBottom: 40 },
+  column: { width: '100%', maxWidth: 1120, gap: 16 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'center' },
   grow: { flex: 1, minWidth: 0 },
-  title: { fontSize: 27, fontWeight: '800', color: glass.text },
-  subtitle: { fontSize: 14, lineHeight: 22, color: glass.muted, marginTop: 5 },
-  sectionTitle: { fontSize: 18, fontWeight: '700', color: glass.text },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: glass.text, lineHeight: 23 },
-  card: { backgroundColor: glass.surface, padding: 24, borderRadius: 28, gap: 14, borderWidth: 1, borderColor: glass.border },
-  hero: { borderRadius: 30, padding: 28, gap: 16, backgroundColor: 'rgba(43,58,102,0.48)', borderWidth: 1, borderColor: glass.border, overflow: 'hidden' },
-  heroTitle: { color: '#FFFFFF', fontSize: 26, fontWeight: '800', lineHeight: 34 },
-  heroText: { color: '#D4DFF6', fontSize: 14, lineHeight: 23, maxWidth: 640 },
-  eyebrow: { fontSize: 11, fontWeight: '700', letterSpacing: 2, color: '#AFC6FF' },
+
+  title: { fontSize: 24, fontWeight: '800', color: theme.text, letterSpacing: -0.3 },
+  subtitle: { fontSize: 14, lineHeight: 20, color: theme.textSecondary, marginTop: 4 },
+  sectionTitle: { fontSize: 17, fontWeight: '700', color: theme.text, marginTop: 4 },
+  cardTitle: { fontSize: 16, fontWeight: '700', color: theme.text, lineHeight: 22 },
+  small: { fontSize: 13, color: theme.textSecondary, lineHeight: 19 },
+
+  card: {
+    backgroundColor: theme.surface,
+    padding: 20,
+    borderRadius: 16,
+    gap: 12,
+    borderWidth: 1,
+    borderColor: theme.border,
+    ...subtleShadow,
+  },
+  hero: {
+    borderRadius: 16,
+    padding: 24,
+    gap: 12,
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.primaryBorder,
+    borderLeftWidth: 5,
+    borderLeftColor: theme.primary,
+    ...subtleShadow,
+  },
+  heroTitle: { color: theme.text, fontSize: 22, fontWeight: '800', lineHeight: 30 },
+  heroText: { color: theme.textSecondary, fontSize: 14, lineHeight: 21, maxWidth: 680 },
+  eyebrow: { fontSize: 11, fontWeight: '700', letterSpacing: 1.5, color: theme.primary },
+
   stats: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  stat: { flexGrow: 1, flexBasis: 145, backgroundColor: glass.surface, padding: 22, borderRadius: 26, borderWidth: 1, borderColor: glass.border, gap: 10 },
-  statNumber: { color: glass.text, fontSize: 30, fontWeight: '800' },
-  statLabel: { color: glass.muted, fontSize: 12, lineHeight: 18 },
+  stat: {
+    flexGrow: 1,
+    flexBasis: 150,
+    minWidth: 140,
+    backgroundColor: theme.surface,
+    padding: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: theme.border,
+    gap: 8,
+    ...subtleShadow,
+  },
+  statNumber: { color: theme.text, fontSize: 26, fontWeight: '800' },
+  statLabel: { color: theme.textSecondary, fontSize: 12, fontWeight: '600', lineHeight: 17 },
+
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  action: { flexGrow: 1, flexBasis: 200, padding: 24, borderRadius: 26, backgroundColor: glass.surface, gap: 12, borderWidth: 1, borderColor: glass.border },
-  badge: { paddingVertical: 5, paddingHorizontal: 10, borderRadius: 20, alignSelf: 'flex-start', backgroundColor: '#EFF2F8' },
-  liveBadge: { backgroundColor: 'rgba(20,65,54,0.85)' },
-  doneBadge: { backgroundColor: 'rgba(52,49,95,0.80)' },
-  pendingBadge: { backgroundColor: 'rgba(74,55,30,0.85)' },
-  badgeText: { color: '#FFE9B0', fontSize: 11, fontWeight: '700' },
-  liveText: { color: '#BBF7DC' },
-  doneText: { color: '#E0DCFF' },
+  action: {
+    flexGrow: 1,
+    flexBasis: 210,
+    minWidth: 180,
+    padding: 16,
+    borderRadius: 14,
+    backgroundColor: theme.surface,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: theme.border,
+    ...subtleShadow,
+  },
+
+  badge: {
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+    alignSelf: 'flex-start',
+    backgroundColor: theme.surfaceMuted,
+    borderWidth: 1,
+    borderColor: theme.border,
+  },
+  liveBadge: { backgroundColor: theme.successSoft, borderColor: theme.successBorder },
+  doneBadge: { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder },
+  pendingBadge: { backgroundColor: theme.warningSoft, borderColor: theme.warningBorder },
+  errorBadge: { backgroundColor: theme.errorSoft, borderColor: theme.errorBorder },
+  badgeText: { color: theme.warning, fontSize: 12, fontWeight: '700' },
+  liveText: { color: theme.success },
+  doneText: { color: theme.primary },
+  errorBadgeText: { color: theme.error },
+
   sessionHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   menuOverlay: { flex: 1, flexDirection: 'row' },
-  scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(12,22,45,0.48)' },
-  drawer: { width: 300, maxWidth: '85%', backgroundColor: glass.drawer, height: '100%', padding: 22, gap: 20, borderRightWidth: 1, borderRightColor: glass.border, borderTopRightRadius: 28, borderBottomRightRadius: 28 },
+  scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(15, 23, 42, 0.45)' },
+  drawer: {
+    width: 292,
+    maxWidth: '85%',
+    backgroundColor: theme.surface,
+    height: '100%',
+    padding: 20,
+    gap: 16,
+    borderRightWidth: 1,
+    borderRightColor: theme.border,
+  },
   drawerTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  menuItem: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 15, borderRadius: 18, borderWidth: 1, borderColor: 'transparent' },
-  menuActive: { backgroundColor: glass.surfaceStrong, borderColor: glass.border },
-  menuText: { fontSize: 14, color: glass.muted, fontWeight: '600' },
-  menuActiveText: { color: glass.text },
-  divider: { height: 1, backgroundColor: glass.border, marginVertical: 4 },
-  button: { minHeight: 48, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 24, backgroundColor: glass.primary, alignItems: 'center', justifyContent: 'center' },
-  secondaryButton: { backgroundColor: glass.surfaceStrong, borderWidth: 1, borderColor: glass.border },
-  dangerButton: { backgroundColor: '#B83C4B' },
-  disabled: { opacity: 0.45 },
-  pressed: { opacity: 0.75 },
-  buttonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
-  secondaryText: { color: glass.text },
-  progressTrack: { height: 7, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.18)', overflow: 'hidden' },
-  progressFill: { height: 7, backgroundColor: '#AFCFFF', borderRadius: 4 },
+  menuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  menuActive: { backgroundColor: theme.primarySoft, borderColor: theme.primaryBorder },
+  menuText: { fontSize: 14, color: theme.textSecondary, fontWeight: '600' },
+  menuActiveText: { color: theme.primary, fontWeight: '700' },
+  divider: { height: 1, backgroundColor: theme.border, marginVertical: 4 },
+
+  button: {
+    minHeight: 46,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: theme.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryButton: {
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.borderStrong,
+  },
+  dangerButton: { backgroundColor: theme.error },
+  successButton: { backgroundColor: theme.success },
+  disabled: { opacity: 0.48 },
+  pressed: { opacity: 0.8 },
+  buttonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700', textAlign: 'center' },
+  secondaryText: { color: theme.text },
+
+  progressTrack: {
+    height: 8,
+    borderRadius: 999,
+    backgroundColor: theme.surfaceMuted,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: theme.border,
+  },
+  progressFill: { height: 8, backgroundColor: theme.primary, borderRadius: 999 },
+
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  filter: { paddingHorizontal: 15, paddingVertical: 10, borderRadius: 20, backgroundColor: glass.surface, borderWidth: 1, borderColor: glass.border },
-  filterActive: { backgroundColor: glass.primary, borderColor: '#95BDF4' },
-  filterText: { color: glass.muted, fontSize: 12, fontWeight: '600' },
+  filter: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.border,
+  },
+  filterActive: { backgroundColor: theme.primary, borderColor: theme.primary },
+  filterText: { color: theme.textSecondary, fontSize: 13, fontWeight: '600' },
   filterActiveText: { color: '#FFFFFF' },
-  notice: { backgroundColor: 'rgba(74,55,30,0.85)', padding: 16, borderRadius: 20, borderWidth: 1, borderColor: 'rgba(255,225,160,0.28)' },
-  noticeText: { color: '#FFE9B0', fontSize: 13, lineHeight: 20 },
-  success: { backgroundColor: 'rgba(20,65,54,0.85)', padding: 18, borderRadius: 20, gap: 6, borderWidth: 1, borderColor: 'rgba(160,240,206,0.25)' },
-  successText: { color: '#BBF7DC', fontSize: 14, lineHeight: 21, fontWeight: '600' },
-  loginPage: { flex: 1, backgroundColor: glass.background, overflow: 'hidden' },
-  orbOne: { position: 'absolute', width: 620, height: 620, borderRadius: 310, backgroundColor: '#959BBE', top: -260, left: -210 },
-  orbTwo: { position: 'absolute', width: 550, height: 550, borderRadius: 275, backgroundColor: '#505A7A', bottom: -240, right: -230 },
-  loginContent: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
-  glass: { width: '100%', maxWidth: 430, padding: 30, borderRadius: 30, borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)', backgroundColor: 'rgba(235,239,255,0.12)', gap: 24 },
-  loginAvatar: { width: 76, height: 76, borderRadius: 38, backgroundColor: '#E4EAFB', alignSelf: 'center', alignItems: 'center', justifyContent: 'center', borderWidth: 5, borderColor: '#ACB9DE' },
-  loginTitle: { color: '#FFFFFF', fontSize: 28, fontWeight: '700', textAlign: 'center' },
-  loginSubtitle: { color: '#E4E8F6', fontSize: 14, textAlign: 'center', lineHeight: 22, marginTop: 8 },
-  loginLabel: { fontSize: 12, fontWeight: '600', color: '#FFFFFF', marginBottom: 8 },
+
+  notice: {
+    backgroundColor: theme.warningSoft,
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: theme.warningBorder,
+    gap: 6,
+  },
+  noticeText: { color: '#92400E', fontSize: 13, lineHeight: 20, fontWeight: '500' },
+
+  success: {
+    backgroundColor: theme.successSoft,
+    padding: 14,
+    borderRadius: 12,
+    gap: 6,
+    borderWidth: 1,
+    borderColor: theme.successBorder,
+  },
+  successText: { color: '#166534', fontSize: 13, lineHeight: 20, fontWeight: '600' },
+
+  errorBox: {
+    backgroundColor: theme.errorSoft,
+    padding: 14,
+    borderRadius: 12,
+    gap: 6,
+    borderWidth: 1,
+    borderColor: theme.errorBorder,
+  },
+  errorText: { color: '#991B1B', fontSize: 13, lineHeight: 20, fontWeight: '600' },
+
+  infoBox: {
+    backgroundColor: theme.primarySoft,
+    padding: 14,
+    borderRadius: 12,
+    gap: 6,
+    borderWidth: 1,
+    borderColor: theme.primaryBorder,
+  },
+  infoText: { color: '#1E40AF', fontSize: 13, lineHeight: 20, fontWeight: '500' },
+
+  loginPage: { flex: 1, backgroundColor: theme.background },
+  orbOne: { position: 'absolute', width: 0, height: 0, opacity: 0 },
+  orbTwo: { position: 'absolute', width: 0, height: 0, opacity: 0 },
+  loginContent: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
+  glass: {
+    width: '100%',
+    maxWidth: 440,
+    padding: 28,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: theme.border,
+    backgroundColor: theme.surface,
+    gap: 18,
+    ...subtleShadow,
+  },
+  loginAvatar: {
+    width: 64,
+    height: 64,
+    borderRadius: 16,
+    backgroundColor: theme.primarySoft,
+    alignSelf: 'center',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: theme.primaryBorder,
+  },
+  loginTitle: { color: theme.text, fontSize: 24, fontWeight: '800', textAlign: 'center' },
+  loginSubtitle: { color: theme.textSecondary, fontSize: 14, textAlign: 'center', lineHeight: 20, marginTop: 6 },
+  loginLabel: { fontSize: 13, fontWeight: '600', color: theme.text, marginBottom: 6 },
   loginField: { gap: 0 },
-  loginInput: { color: '#FFFFFF', fontSize: 15, paddingHorizontal: 18, paddingVertical: 14, minHeight: 50, minWidth: 0, flex: 1 },
-  passwordRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.13)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)', borderRadius: 25 },
-  toggle: { padding: 14, minHeight: 48, justifyContent: 'center' },
-  loginHint: { color: '#E4E8F6', fontSize: 12, textAlign: 'center', lineHeight: 20 },
-  loginError: { color: '#FFFFFF', fontSize: 13, lineHeight: 20, backgroundColor: '#923A50', padding: 12, borderRadius: 12 },
-  roleCard: { padding: 28, borderRadius: 30, gap: 16, backgroundColor: glass.surface, flexBasis: 260, flexGrow: 1, borderWidth: 1, borderColor: glass.border },
+  loginInput: {
+    color: theme.text,
+    fontSize: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 46,
+    minWidth: 0,
+    flex: 1,
+  },
+  passwordRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.background,
+    borderWidth: 1,
+    borderColor: theme.borderStrong,
+    borderRadius: 12,
+  },
+  toggle: { paddingHorizontal: 12, minHeight: 46, justifyContent: 'center' },
+  loginHint: { color: theme.textSecondary, fontSize: 12, textAlign: 'center', lineHeight: 18 },
+  loginError: {
+    color: '#991B1B',
+    fontSize: 13,
+    lineHeight: 19,
+    backgroundColor: theme.errorSoft,
+    borderWidth: 1,
+    borderColor: theme.errorBorder,
+    padding: 12,
+    borderRadius: 12,
+  },
+  roleCard: {
+    padding: 24,
+    borderRadius: 16,
+    gap: 14,
+    backgroundColor: theme.surface,
+    flexBasis: 260,
+    flexGrow: 1,
+    borderWidth: 1,
+    borderColor: theme.border,
+    ...subtleShadow,
+  },
 });

@@ -2,9 +2,10 @@ import { useRef, useState } from 'react';
 import { router } from 'expo-router';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { BackgroundDecor, Button, Icon } from '@/components/UI';
+import { AlertBanner, BackgroundDecor, Button, Icon } from '@/components/UI';
 import { useAuth } from '@/context/AuthContext';
 import { ds } from '@/styles/dashboard';
+import { academicTheme } from '@/styles/theme';
 
 export default function RegisterScreen() {
   const { register, actionLoading, error, clearError } = useAuth();
@@ -59,14 +60,14 @@ export default function RegisterScreen() {
         <ScrollView contentContainerStyle={ds.loginContent} keyboardShouldPersistTaps="handled">
           <View style={ds.glass}>
             <View style={ds.loginAvatar}>
-              <Icon name="person-add" size={40} color="#1465CF" />
+              <Icon name="person-add" size={36} color={academicTheme.primary} />
             </View>
             <View>
               <Text accessibilityRole="header" style={ds.loginTitle}>
                 Daftar Praktikan
               </Text>
               <Text style={ds.loginSubtitle}>
-                Buat akun praktikan baru untuk mencatat kehadiran dan mengajukan izin praktikum.
+                Buat akun praktikan baru untuk mencatat kehadiran berbasis lokasi dan mengajukan izin praktikum.
               </Text>
             </View>
 
@@ -77,7 +78,7 @@ export default function RegisterScreen() {
                   accessibilityLabel="Nama lengkap"
                   style={ds.loginInput}
                   placeholder="Contoh: Fazl Nizam"
-                  placeholderTextColor="#E0E5F4"
+                  placeholderTextColor={academicTheme.textSecondary}
                   value={name}
                   onChangeText={(val) => {
                     setName(val);
@@ -96,7 +97,7 @@ export default function RegisterScreen() {
                   accessibilityLabel="Email mahasiswa"
                   style={ds.loginInput}
                   placeholder="nim@students.undip.ac.id"
-                  placeholderTextColor="#E0E5F4"
+                  placeholderTextColor={academicTheme.textSecondary}
                   value={email}
                   onChangeText={(val) => {
                     setEmail(val);
@@ -118,7 +119,7 @@ export default function RegisterScreen() {
                   accessibilityLabel="Kata sandi"
                   style={ds.loginInput}
                   placeholder="Minimal 6 karakter"
-                  placeholderTextColor="#E0E5F4"
+                  placeholderTextColor={academicTheme.textSecondary}
                   value={password}
                   onChangeText={(val) => {
                     setPassword(val);
@@ -135,7 +136,7 @@ export default function RegisterScreen() {
                   onPress={() => setVisible(!visible)}
                   style={ds.toggle}
                 >
-                  <Icon name={visible ? 'eye-off-outline' : 'eye-outline'} color="#FFFFFF" size={20} />
+                  <Icon name={visible ? 'eye-off-outline' : 'eye-outline'} color={academicTheme.icon} size={20} />
                 </Pressable>
               </View>
             </View>
@@ -147,7 +148,7 @@ export default function RegisterScreen() {
                   accessibilityLabel="Konfirmasi kata sandi"
                   style={ds.loginInput}
                   placeholder="Ulangi kata sandi"
-                  placeholderTextColor="#E0E5F4"
+                  placeholderTextColor={academicTheme.textSecondary}
                   value={confirmPassword}
                   onChangeText={(val) => {
                     setConfirmPassword(val);
@@ -163,11 +164,7 @@ export default function RegisterScreen() {
               </View>
             </View>
 
-            {errorMessage ? (
-              <Text accessibilityRole="alert" style={ds.loginError}>
-                {errorMessage}
-              </Text>
-            ) : null}
+            {errorMessage ? <AlertBanner type="error" message={errorMessage} /> : null}
 
             <Button
               label="Daftar Sebagai Praktikan"
@@ -178,7 +175,7 @@ export default function RegisterScreen() {
 
             <View style={{ alignItems: 'center', marginTop: 12 }}>
               <Pressable accessibilityRole="button" onPress={() => router.back()}>
-                <Text style={[ds.loginHint, { color: '#BBF7DC', fontWeight: '700' }]}>
+                <Text style={[ds.loginHint, { color: academicTheme.primary, fontWeight: '700' }]}>
                   Sudah punya akun? Masuk di sini
                 </Text>
               </Pressable>

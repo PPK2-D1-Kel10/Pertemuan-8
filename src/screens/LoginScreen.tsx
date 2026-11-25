@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { router } from 'expo-router';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { BackgroundDecor, Button, Icon } from '@/components/UI';
+import { AlertBanner, BackgroundDecor, Button, Icon } from '@/components/UI';
 import { useAuth } from '@/context/AuthContext';
 import { useDemo } from '@/context/DemoContext';
 import { ds } from '@/styles/dashboard';
+import { academicTheme } from '@/styles/theme';
 
 export default function LoginScreen() {
   const { login, isAuthenticated, user, actionLoading, error, clearError } = useAuth();
@@ -64,14 +65,14 @@ export default function LoginScreen() {
         <ScrollView contentContainerStyle={ds.loginContent} keyboardShouldPersistTaps="handled">
           <View style={ds.glass}>
             <View style={ds.loginAvatar}>
-              <Icon name="person" size={44} color="#1465CF" />
+              <Icon name="person" size={38} color={academicTheme.primary} />
             </View>
             <View>
               <Text accessibilityRole="header" style={ds.loginTitle}>
                 Selamat Datang
               </Text>
               <Text style={ds.loginSubtitle}>
-                Masuk ke PraktiKu dengan akun Firebase Anda untuk presensi dan manajemen praktikum.
+                Masuk ke PraktiKu dengan akun Firebase Anda untuk presensi berbasis lokasi dan manajemen praktikum.
               </Text>
             </View>
 
@@ -82,7 +83,7 @@ export default function LoginScreen() {
                   accessibilityLabel="Email pengguna"
                   style={ds.loginInput}
                   placeholder="nama@email.com"
-                  placeholderTextColor="#E0E5F4"
+                  placeholderTextColor={academicTheme.textSecondary}
                   value={email}
                   onChangeText={(val) => {
                     setEmail(val);
@@ -104,7 +105,7 @@ export default function LoginScreen() {
                   accessibilityLabel="Kata sandi"
                   style={ds.loginInput}
                   placeholder="Masukkan kata sandi"
-                  placeholderTextColor="#E0E5F4"
+                  placeholderTextColor={academicTheme.textSecondary}
                   value={password}
                   onChangeText={(val) => {
                     setPassword(val);
@@ -124,47 +125,45 @@ export default function LoginScreen() {
                   onPress={() => setVisible(!visible)}
                   style={ds.toggle}
                 >
-                  <Icon name={visible ? 'eye-off-outline' : 'eye-outline'} color="#FFFFFF" size={20} />
+                  <Icon name={visible ? 'eye-off-outline' : 'eye-outline'} color={academicTheme.icon} size={20} />
                 </Pressable>
               </View>
             </View>
 
-            {errorMessage ? (
-              <Text accessibilityRole="alert" style={ds.loginError}>
-                {errorMessage}
-              </Text>
-            ) : null}
+            {errorMessage ? <AlertBanner type="error" message={errorMessage} /> : null}
 
             <Button label="Masuk Sekarang" onPress={handleLogin} loading={actionLoading} disabled={actionLoading} />
 
-            {/* Quick Demo Credentials Helper */}
+            {/* Quick Demo Credentials Helper (email only, zero hardcoded password) */}
             <View style={{ gap: 8, marginTop: 4 }}>
               <Text style={[ds.loginHint, { fontWeight: '700' }]}>Pilihan Akun Demo ZerovaApp:</Text>
-              <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'center' }}>
+              <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
                 <Pressable
+                  accessibilityRole="button"
                   onPress={() => setPreset('asisten.demo@praktiku.undip.ac.id', '')}
-                  style={{ backgroundColor: 'rgba(255,255,255,0.18)', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 12 }}
+                  style={ds.filter}
                 >
-                  <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '600' }}>Asisten Cloud</Text>
+                  <Text style={ds.filterText}>Asisten Cloud</Text>
                 </Pressable>
                 <Pressable
+                  accessibilityRole="button"
                   onPress={() => setPreset('praktikan.demo@praktiku.undip.ac.id', '')}
-                  style={{ backgroundColor: 'rgba(255,255,255,0.18)', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 12 }}
+                  style={ds.filter}
                 >
-                  <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '600' }}>Praktikan Cloud</Text>
+                  <Text style={ds.filterText}>Praktikan Cloud</Text>
                 </Pressable>
               </View>
             </View>
 
             <View style={{ alignItems: 'center', marginTop: 12, gap: 10 }}>
               <Pressable accessibilityRole="button" onPress={() => router.push('/register')}>
-                <Text style={[ds.loginHint, { color: '#BBF7DC', fontWeight: '700' }]}>
+                <Text style={[ds.loginHint, { color: academicTheme.primary, fontWeight: '700' }]}>
                   Belum punya akun? Daftar sebagai Praktikan
                 </Text>
               </Pressable>
             </View>
           </View>
-          <Text style={[ds.loginHint, { marginTop: 24 }]}>PraktiKu / Presensi Praktikum Real-Time</Text>
+          <Text style={[ds.loginHint, { marginTop: 20 }]}>PraktiKu Pertemuan 8 / Presensi Berbasis Lokasi</Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

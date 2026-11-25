@@ -1,9 +1,8 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
-import { Button, Card, EmptyState, Screen, StatusBadge } from '@/components/UI';
+import { Button, Card, EmptyState, LoadingState, Screen, StatusBadge } from '@/components/UI';
 import { useAuth } from '@/context/AuthContext';
-import { useDemo } from '@/context/DemoContext';
 import { subscribeStudentAttendance } from '@/services/attendanceService';
 import { subscribeStudentLeaveRequests } from '@/services/leaveService';
 import { subscribeSessions } from '@/services/sessionService';
@@ -13,37 +12,21 @@ import { getSessionStatusLabel } from '@/types';
 
 export default function AttendanceHistoryScreen() {
   const { user } = useAuth();
-  const { state: demoState } = useDemo();
 
   const [sessions, setSessions] = useState<PracticumSession[]>([]);
   const [myAttendance, setMyAttendance] = useState<AttendanceRecord[]>([]);
   const [myLeaves, setMyLeaves] = useState<LeaveRequest[]>([]);
+  const [loading, setLoading] = useState(true);
 
   // Subscribe to live sessions
   useEffect(() => {
     if (!user) return;
     const unsub = subscribeSessions((list) => {
-      if (list.length) {
-        setSessions(list);
-      } else {
-        const fallback = demoState.sessions.map((s) => ({
-          id: s.id,
-          classId: s.id,
-          className: s.className,
-          practicumName: s.practicalName,
-          assistantUid: 'asisten_demo',
-          date: s.date,
-          startTime: s.startTime,
-          endTime: s.endTime,
-          status: s.status,
-          createdAt: '',
-          updatedAt: '',
-        }));
-        setSessions(fallback);
-      }
+      setSessions(list);
+      setLoading(false);
     });
     return () => unsub();
-  }, [user, demoState.sessions]);
+  }, [user]);
 
   // Subscribe to student's live attendance
   useEffect(() => {
@@ -63,11 +46,7 @@ export default function AttendanceHistoryScreen() {
     return () => unsub();
   }, [user]);
 
-  const fallbackAttendance = demoState.attendance.filter(
-    (record) => record.studentId === demoState.username
-  ) as AttendanceRecord[];
-  const activeAttendance = user ? myAttendance : fallbackAttendance;
-
+  const activeAttendance = myAttendance;
   const approvedLeaves = myLeaves.filter((l) => l.status === 'approved');
 
   return (
@@ -90,8 +69,10 @@ export default function AttendanceHistoryScreen() {
         </View>
       </View>
 
-      {!activeAttendance.length && !approvedLeaves.length ? (
-        <EmptyState message="Belum ada catatan kehadiranmu. Buka jadwal dan lakukan presensi pada sesi yang sedang berlangsung." />
+      {loading ? <LoadingState message="Memuat riwayat presensi dari Firestore..." /> : null}
+
+      {!loading && !activeAttendance.length && !approvedLeaves.length ? (
+        <EmptyState message="Belum ada catatan kehadiranmu. Buka jadwal dan lakukan presensi berbasis lokasi pada sesi yang sedang berlangsung." />
       ) : null}
 
       {sessions.map((session) => {
@@ -108,7 +89,11 @@ export default function AttendanceHistoryScreen() {
 
         if (record) {
           badgeStatus = 'Hadir';
-          statusDescription = `Tercatat hadir pada ${record.attendanceTime}`;
+          const distanceText =
+            typeof record.distanceMeters === 'number'
+              ? ` • Jarak ${record.distanceMeters} m dari titik lab`
+              : '';
+          statusDescription = `Tercatat hadir pada ${record.attendanceTime}${distanceText}`;
         } else if (leaveItem && leaveItem.status === 'approved') {
           badgeStatus = 'Diterima';
           statusDescription = `Izin disetujui: ${leaveItem.reason}${leaveItem.aiCategory ? ` (${leaveItem.aiCategory})` : ''}`;
@@ -120,7 +105,7 @@ export default function AttendanceHistoryScreen() {
           statusDescription = 'Tidak ada catatan kehadiranmu pada sesi ini.';
         } else if (isOpen) {
           badgeStatus = 'Belum presensi';
-          statusDescription = 'Sesi sedang berlangsung. Buka detail untuk melakukan presensi.';
+          statusDescription = 'Sesi sedang berlangsung. Buka halaman presensi lokasi untuk melakukan check-in.';
         }
 
         return (
@@ -130,20 +115,36 @@ export default function AttendanceHistoryScreen() {
               Tanggal: {session.date} / {session.className} ({session.startTime} - {session.endTime} WIB)
             </Text>
 
-            <StatusBadge status={badgeStatus} />
+            <View style={ds.wrap}>
+              <StatusBadge status={badgeStatus} />
+              {record?.locationValidated ? <StatusBadge status="Lokasi Terverifikasi" /> : null}
+            </View>
 
             <Text style={ds.subtitle}>{statusDescription}</Text>
 
-            <Button
-              label="Lihat Detail Sesi"
-              variant="secondary"
-              onPress={() =>
-                router.push({
-                  pathname: '/detail',
-                  params: { id: session.id },
-                })
-              }
-            />
+            <View style={ds.wrap}>
+              {isOpen && !record && !leaveItem ? (
+                <Button
+                  label="Buka Halaman Presensi"
+                  onPress={() =>
+                    router.push({
+                      pathname: '/attendance/[sessionId]',
+                      params: { sessionId: session.id },
+                    })
+                  }
+                />
+              ) : null}
+              <Button
+                label="Lihat Detail Sesi"
+                variant="secondary"
+                onPress={() =>
+                  router.push({
+                    pathname: '/detail',
+                    params: { id: session.id },
+                  })
+                }
+              />
+            </View>
           </Card>
         );
       })}

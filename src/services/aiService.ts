@@ -15,9 +15,9 @@ export type GeminiBackendHealth = {
   error?: string | null;
 };
 
-// Deteksi endpoint proxy lokal khusus Web laptop (tidak memaksa APK Android memakai localhost)
+// Deteksi endpoint backend lokal Pertemuan-8 khusus Web laptop (tidak memaksa APK Android memakai localhost)
 export function getBackendBaseUrl(): string | null {
-  const configured = process.env.EXPO_PUBLIC_AI_API_URL;
+  const configured = process.env.EXPO_PUBLIC_BACKEND_URL || process.env.EXPO_PUBLIC_AI_API_URL;
   if (configured && configured.trim()) {
     return configured.trim().replace(/\/+$/, '').replace(/\/api\/classify$/, '');
   }
@@ -25,7 +25,7 @@ export function getBackendBaseUrl(): string | null {
   if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const host = window.location?.hostname;
     if (host === 'localhost' || host === '127.0.0.1') {
-      return 'http://127.0.0.1:3001';
+      return 'http://127.0.0.1:3002';
     }
   }
 
