@@ -6,7 +6,7 @@ const {
   getFirebaseConfig,
 } = require('./firebaseBackendAuth.cjs');
 
-const UPSTREAM_TIMEOUT_MS = 10000;
+const UPSTREAM_TIMEOUT_MS = 20000;
 const ALLOWED_CATEGORIES = [
   'Sakit',
   'Kegiatan Akademik',

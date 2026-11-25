@@ -101,12 +101,14 @@ Pertemuan-8/
 ├── scripts/
 │   ├── p8-backend-server.cjs                # Server HTTP 127.0.0.1:3002 (/health, /api/attendance/check-in, /api/classify)
 │   ├── demo-laptop.cjs                      # Menjalankan backend :3002 & Expo Web :8082 sekaligus
-│   ├── modules/firebaseBackendAuth.cjs      # Verifikasi Firebase ID Token & REST Firestore reader
-│   ├── modules/attendanceValidator.cjs      # Validasi lokasi sisi server & commit atomik Firestore
+│   ├── modules/firebaseBackendAuth.cjs      # Verifikasi Firebase ID Token & getTrustedFirestoreClient
+│   ├── modules/attendanceValidator.cjs      # Validasi lokasi sisi server + Firestore runTransaction ACID
 │   ├── modules/geminiClassifier.cjs         # Integrasi Gemini Free Tier + tulis hasil AI ke Firestore
+│   ├── seed-p8-cloud.cjs                    # Seed kelas, enrollment, & 4 sesi demo di Cloud pertemuan8Data/app
 │   ├── test-location-validation.cjs         # Unit test Haversine & validasi lokasi (11 kasus)
 │   ├── test-p8-emulator.cjs                 # Uji Security Rules & onSnapshot di Firebase Emulator (6 kasus)
-│   └── test-p8-backend.cjs                  # Uji endpoint backend, anti-spoofing, concurrency, & Gemini (10 kasus)
+│   ├── test-p8-backend.cjs                  # Uji backend ACID, anti-spoofing, concurrency, & Gemini (11 kasus)
+│   └── test-p8-cloud.cjs                    # Uji end-to-end Cloud zerovaapp (6 kasus koordinat sintetis)
 └── docs/
     ├── rules-backup/zerovaapp-pre-p8.rules  # Backup rules Cloud sebelum Pertemuan-8
     ├── PERTEMUAN8_SETUP.md, PERTEMUAN8_TESTING.md, PERTEMUAN8_DEMO.md, PR_PERTEMUAN8.md
@@ -130,9 +132,9 @@ Pertemuan-8/
 | **Kunci Lab di Service** | `src/services/sessionService.ts` | `createSession`, `updateSession`, `openSession` | L45–L190 | Menolak `openSession` jika lab belum valid dan menolak edit lokasi lab jika `status !== 'scheduled'`. |
 | **Client -> Backend Check-in** | `src/services/attendanceService.ts` | `recordAttendanceWithLocation` | L31–L88 | Mengirim `Authorization: Bearer <idToken>` dan koordinat mentah ke `/api/attendance/check-in`. |
 | **Server HTTP & Guardrail** | `scripts/p8-backend-server.cjs` | `ALLOWED_ORIGINS`, `isRateLimited`, `server` | L18–L158 | CORS ketat port `8082`/`8081`, limit body `4KB` (`413`), rate limit `30/mnt` (`429`). |
-| **Validasi Server & Commit Atomik** | `scripts/modules/attendanceValidator.cjs` | `handleLocationAttendanceCheckIn`, `commitAtomicAttendance` | L60–L376 | Verifikasi token, cek role/sesi/enrollment/izin, hitung ulang Haversine, commit atomik `exists: false`. |
-| **Klasifikasi Gemini AI** | `scripts/modules/geminiClassifier.cjs` | `verifyGeminiFreeTierModel`, `handleLeaveClassify` | L39–L327 | Cek model Flash Free Tier, kirim hanya teks alasan (tanpa PII/koordinat) ke Gemini, simpan ke Firestore. |
-| **Firestore Security Rules P8** | `firestore.rules` | `match /pertemuan8Data/app` | L132–L219 | Blokir direct `attendance` write oleh Praktikan, kunci lab setelah `open`, cegah error `resource == null`. |
+| **Validasi Server & Transaksi ACID** | `scripts/modules/attendanceValidator.cjs` & `firebaseBackendAuth.cjs` | `handleLocationAttendanceCheckIn`, `runTransaction`, `getTrustedFirestoreClient` | L64–L300 / L249–L310 | Verifikasi token, baca `users`, `sessions`, `enrollments`, `attendance`, `leaveRequests` dalam satu `runTransaction`, hitung ulang Haversine, tulis `serverTimestamp()`. |
+| **Klasifikasi Gemini AI** | `scripts/modules/geminiClassifier.cjs` | `verifyGeminiFreeTierModel`, `handleLeaveClassify` | L39–L327 | Cek model Flash Free Tier, kirim hanya teks alasan (tanpa PII/koordinat) ke Gemini (timeout 20s), simpan ke Firestore. |
+| **Firestore Security Rules P8** | `firestore.rules` | `match /pertemuan8Data/app` | L132–L227 | Blokir direct `attendance` write oleh Praktikan, kunci lab setelah `open`, bootstrap asisten terotorisasi, cegah error `resource == null`. |
 
 ---
 
@@ -154,7 +156,7 @@ Jika perhitungan jarak hanya dilakukan di React Native (klien), pengguna nakal d
 Di Pertemuan-8:
 1. `firestore.rules` (L198–L202) menetapkan `allow create: if isP8Assistant() && request.resource.data.locationValidated == true ...` pada `/pertemuan8Data/app/attendance/{attendanceId}`. Praktikan **tidak memiliki hak `create`** sama sekali ke koleksi `attendance`.
 2. `attendanceValidator.cjs` memverifikasi Firebase ID Token melalui `accounts:lookup` dan mengambil `callerUid` resmi dari token — **mengabaikan** `distanceMeters`, `isWithinRadius`, `role`, maupun `studentUid` jika ada pada body request klien.
-3. Backend mengambil konfigurasi laboratorium resmi langsung dari dokumen sesi di Firestore, menghitung ulang Haversine, memeriksa enrollment kelas dan konflik izin `approved`, lalu mengeksekusi Firestore REST `:commit` dengan `currentDocument: { exists: false }` dan server timestamp `REQUEST_TIME` sehingga permintaan bersamaan (race condition) tetap hanya menghasilkan **1 dokumen** dan sisanya ditolak `409 Conflict`.
+3. Backend menjalankan **`runTransaction` Firestore SDK** (`attendanceValidator.cjs` L130–L266) yang membaca seluruh dokumen kunci (`users`, `sessions`, `enrollments`, `attendance`, `leaveRequests`) di dalam satu transaksi ACID, memvalidasi status sesi masih `open`, menghitung ulang Haversine, lalu menulis dokumen presensi dengan `serverTimestamp()`. Jika sesi ditutup atau request ganda terjadi bersamaan, Firestore ACID mendeteksi konflik transaksi secara konsisten tanpa race condition.
 
 ### 4.3 Keamanan Rules Tambahan (`resource == null` & Penguncian Lab)
 - **Penguncian lokasi lab**: Pada `firestore.rules` L170–L180, saat sesi masih `scheduled`, Asisten dapat mengedit lokasi lab (asalkan valid melalui `isValidP8LabConfig`). Begitu sesi dibuka (`status != 'scheduled'`), rule melarang perubahan `labName`, `labLatitude`, `labLongitude`, `radiusMeters`, maupun `maxAccuracyMeters`.
@@ -171,7 +173,7 @@ Di Pertemuan-8:
 3. **Q: Apakah APK Pertemuan 7 dan data akun lama berubah?**
    **A:** Tidak. Pertemuan 7 tidak diubah dan aturan `/sprint2Data/app/...` di `firestore.rules` tetap dipertahankan.
 4. **Q: Di mana rumus Haversine diimplementasikan?**
-   **A:** Di `src/utils/locationValidation.ts` (`calculateHaversineDistanceMeters`, L82–L106) untuk pratinjau UI, dan dihitung ulang secara independen di `scripts/modules/attendanceValidator.cjs` (L33–L46) untuk keputusan resmi.
+   **A:** Di `src/utils/locationValidation.ts` (`calculateHaversineDistanceMeters`, L82–L106) untuk pratinjau UI, dan dihitung ulang secara independen di `scripts/modules/attendanceValidator.cjs` (L26–L39) untuk keputusan resmi.
 5. **Q: Mengapa jarak dihitung dua kali (frontend dan backend)?**
    **A:** Perhitungan di frontend memberi umpan balik cepat kepada mahasiswa sebelum menekan konfirmasi, sedangkan perhitungan ulang di backend memastikan pengguna tidak bisa memalsukan hasil jarak dari sisi klien.
 6. **Q: Apa nilai default radius dan batas akurasi lokasi?**
@@ -179,7 +181,7 @@ Di Pertemuan-8:
 7. **Q: Bagaimana sistem menangani akurasi GPS yang buruk (misal ±120m)?**
    **A:** `validateLocationForAttendance` dan backend menolak dengan kode `poor_accuracy` (HTTP `422`) dan pesan agar mahasiswa memeriksa lokasi kembali.
 8. **Q: Bagaimana sistem menangani posisi di tepi batas radius dengan GPS kurang stabil?**
-   **A:** Kebijakan batas konservatif (`locationValidation.ts` L247 & `attendanceValidator.cjs` L319): jika `distance >= 0.9 * radius`, `distance + accuracy > radius`, dan `accuracy > 15 m`, check-in ditolak dengan status `uncertain_boundary`.
+   **A:** Kebijakan batas konservatif (`locationValidation.ts` L247 & `attendanceValidator.cjs` L217–L227): jika `distance >= 0.9 * radius`, `distance + accuracy > radius`, dan `accuracy > 15 m`, check-in ditolak dengan status `uncertain_boundary`.
 9. **Q: Bagaimana cara Asisten menentukan titik lokasi laboratorium?**
    **A:** Pada `AssistantSessionScreen.tsx`, Asisten mengisi nama lab, latitude, longitude, radius, dan batas akurasi secara manual atau menekan **"Gunakan Lokasi Saya sebagai Titik Laboratorium"** yang menampilkan kotak konfirmasi koordinat + akurasi sebelum diterapkan ke form.
 10. **Q: Apakah koordinat UNDIP di-hardcode di aplikasi?**
@@ -190,10 +192,10 @@ Di Pertemuan-8:
     **A:** Agar Praktikan tidak bisa melewati validasi lokasi dengan memanggil SDK `setDoc` langsung. `firestore.rules` L198 hanya mengizinkan `create` dari otoritas backend dengan `locationValidated == true`.
 13. **Q: Bagaimana jika Praktikan memalsukan `distanceMeters: 1` atau `role: 'asisten'` di request JSON ke backend?**
     **A:** Backend hanya membaca `sessionId`, `latitude`, `longitude`, `accuracyMeters`, dan `timestampMs`. UID dan email diambil dari verifikasi Firebase ID Token (`accounts:lookup`), role dibaca dari Firestore `users/{uid}`, dan jarak dihitung ulang dari koordinat lab di Firestore sesi.
-14. **Q: Bagaimana mencegah presensi ganda jika tombol ditekan dua kali bersamaan?**
-    **A:** Dokumen memakai ID deterministik `${sessionId}_${callerUid}` dan backend menggunakan Firestore `:commit` dengan prekondisi `currentDocument: { exists: false }`. Pada uji konkurensi (`TC-21`), request kedua otomatis mendapat `409 Conflict`.
+14. **Q: Bagaimana mencegah presensi ganda dan inkonsistensi saat sesi ditutup bersamaan?**
+    **A:** Dokumen memakai ID deterministik `${sessionId}_${callerUid}` dan backend mengeksekusi seluruh pengecekan (`users`, `sessions`, `enrollments`, `attendance`, `leaveRequests`) serta `tx.set` dalam satu **Firestore `runTransaction` ACID**. Pada uji konkurensi (`TC-21`, `TC-21B`, `CLOUD-04`, `CLOUD-05`), hanya 1 presensi yang bisa berhasil (`201`), request ganda mendapat `409`, dan presensi tidak pernah lolos sesudah sesi `closed`.
 15. **Q: Apa yang terjadi jika Praktikan memiliki izin yang sudah disetujui (`approved`) lalu mencoba presensi?**
-    **A:** `attendanceValidator.cjs` (L277–L289) memeriksa `leaveRequests/{sessionId}_{uid}`; jika `status === 'approved'`, presensi ditolak dengan HTTP `409`.
+    **A:** `attendanceValidator.cjs` (L195–L200) memeriksa `leaveRequests/{sessionId}_{uid}` di dalam `runTransaction`; jika `status === 'approved'`, presensi ditolak dengan HTTP `409`.
 16. **Q: Mengapa tidak menggunakan Google Maps SDK berbayar untuk tampilan radius?**
     **A:** Untuk menghindari ketergantungan API key Maps berbayar, digunakan komponen `LocationRadiusView.tsx` yang menampilkan diagram ilustratif proporsional jarak Haversine dengan label jelas bahwa diagram bersifat ilustratif.
 17. **Q: Bagaimana pengambilan lokasi bekerja di browser (Web) vs Android?**
@@ -214,5 +216,5 @@ Di Pertemuan-8:
     **A:** Ketika dokumen presensi/izin/enrollment belum ada dan `getDoc` atau REST `GET` dijalankan untuk mengecek eksistensi, Firestore menilai `allow read` dengan `resource == null`. Tanpa guard tersebut, evaluasi `resource.data.studentUid` memicu `Null value error` (`403`). Temuan ini tertangkap dan diperbaiki lewat uji Firebase Emulator.
 25. **Q: Bagaimana Pertemuan 8 dan Pertemuan 7 didemokan bersamaan di laptop?**
     **A:** Pertemuan 7 menggunakan port `8081` & `3001`, sedangkan Pertemuan 8 memakai `8082` & `3002` (`npm run demo:laptop`), sehingga keduanya tidak pernah bentrok port.
-26. **Q: Apa yang belum bisa diuji langsung di laptop saat ini?**
-    **A:** Sensor GPS fisik pada perangkat Android nyata dan build APK Android baru belum dijalankan karena fokus tahap ini pada validasi unit, emulator, backend, web export, dan demo laptop; deploy `firestore.rules` ke Cloud `zerovaapp` juga masih menunggu persetujuan eksplisit sebelum dijalankan.
+26. **Q: Apa status deployment Cloud & apa yang belum diuji pada tahap demo laptop ini?**
+    **A:** `firestore.rules`, `firestore.indexes.json`, dan data demo `pertemuan8Data/app` sudah aktif di Cloud `zerovaapp` serta lolos uji E2E koordinat sintetis (`test-p8-cloud.cjs` 6/6 PASS). Uji GPS fisik di perangkat Android nyata & EAS APK build belum dijalankan, serta inspeksi visual Chrome DevTools memerlukan pengaktifan remote debugging Chrome atau verifikasi langsung di `http://localhost:8082`.

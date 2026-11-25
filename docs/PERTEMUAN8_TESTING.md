@@ -12,12 +12,12 @@ Seluruh hasil di bawah ini dicatat langsung berdasarkan eksekusi aktual di works
 | **Regresi Sprint 2** | `npm run test:sprint2` (`scripts/test-sprint2.cjs`) | **30 PASS, 0 FAIL** (`TC-01` s.d. `TC-30`) | **PASS** |
 | **Demo State Consistency** | `npm run test:demo` (`scripts/test-demo-state.cjs`) | Exited 0 | **PASS** |
 | **Firebase Emulator Security Rules & onSnapshot** | `firebase --project zerovaapp emulators:exec --only "auth,firestore" "node scripts/test-p8-emulator.cjs ..."` | **6 PASS, 0 FAIL** (`TC-17`, `TC-18`, `TC-19`, `TC-22B`, `TC-23`, `TC-25`) | **PASS** |
-| **Backend Check-in, Anti-Spoofing, Concurrency, CORS, Gemini AI** | `firebase --project zerovaapp emulators:exec --only "auth,firestore" "... && node scripts/test-p8-backend.cjs"` | **10 PASS, 0 FAIL** (`TC-HEALTH`, `TC-12`–`TC-16`, `TC-20`–`TC-22`, `TC-24` live Gemini `success`) | **PASS** |
+| **Backend ACID (`runTransaction`), Anti-Spoofing, Concurrency, & Gemini AI (Emulator)** | `firebase --project zerovaapp emulators:exec --only "auth,firestore" "... && node scripts/test-p8-backend.cjs"` | **11 PASS, 0 FAIL** (`TC-HEALTH`, `TC-12`–`TC-16`, `TC-20`, `TC-21`, `TC-21B` race tutup sesi, `TC-22`, `TC-24` live Gemini) | **PASS** |
+| **Firebase Cloud `zerovaapp` Live Rules, `runTransaction`, & Gemini AI (Koordinat Sintetis)** | `node scripts/test-p8-cloud.cjs` | **6 PASS, 0 FAIL** (`CLOUD-HEALTH`, `CLOUD-01`–`CLOUD-06`: login, lab lock, block direct write/role spoof, check-in `201`, duplikat `409`, race close, real-time `onSnapshot` rekap, Gemini `success`) | **PASS (Sintetis)** |
 | **Expo Web Production Export** | `EXPO_NO_TELEMETRY=1 npx expo export --platform web` | 14 static routes exported ke `dist/`, exited 0 | **PASS** |
-| **Deploy Rules ke Cloud `zerovaapp` & Seed Cloud P8** | — | Ditahan sesuai aturan agar Cloud tidak berubah tanpa persetujuan eksplisit | **BLOCKED (Menunggu Persetujuan)** |
-| **Uji GPS Perangkat Android Fisik & EAS APK Build** | — | Tidak dijalankan pada sesi demo laptop ini | **NOT RUN** |
+| **Inspeksi UI/UX Otomatis via Chrome DevTools** | Subagen `browser` ke `http://localhost:8082` | Chrome remote debugging (`DevToolsActivePort`) belum aktif di mesin host (`ENOENT`) | **BLOCKED (Manual Check di Browser)** |
+| **Uji GPS Perangkat Android Fisik & EAS APK Build** | — | Tidak dijalankan pada tahap demo laptop ini | **NOT RUN** |
 
-## Temuan & Perbaikan selama Pengujian
-1. **ESLint `react-hooks/set-state-in-effect`**: Terdeteksi pada `AttendanceRecapScreen.tsx`, `HomeScreen.tsx`, dan `LocationAttendanceScreen.tsx` akibat `setState` sinkron di dalam `useEffect`; seluruhnya diubah menjadi state turunan bersih sehingga `eslint src` bersih tanpa warning.
-2. **Bug `firestore.rules` pada `resource == null`**: Pengujian `test-p8-backend.cjs` pada Firebase Emulator menangkap `Null value error` (`403`) ketika backend/klien mengecek dokumen `attendance`, `enrollments`, atau `leaveRequests` yang belum ada (`resource == null`). Aturan diperbaiki menjadi `resource == null || ...`, lalu seluruh 16 kasus emulator & backend lulus (`exit 0`).
-3. **Assert field status Gemini di test**: `geminiClassifier.cjs` mengembalikan `status: 'success'`, bukan `'classified'`; test diperbarui dan lulus menggunakan respons nyata Gemini Free Tier.
+## Catatan Pemisahan Pengujian Lokasi
+- **Koordinat Sintetis (Server & Client Math + Cloud Firestore + Rules)**: Teruji dan **PASS** (`test-location-validation.cjs`, `test-p8-backend.cjs`, `test-p8-cloud.cjs`).
+- **Geolocation Browser Nyata & GPS HP Fisik**: Browser pada `http://localhost:8082` siap memanggil `navigator.geolocation` saat tombol **"Periksa Lokasi"** atau **"Gunakan Lokasi Saya sebagai Titik Laboratorium"** ditekan oleh pengguna; **GPS HP Android fisik belum diuji (NOT RUN)**.

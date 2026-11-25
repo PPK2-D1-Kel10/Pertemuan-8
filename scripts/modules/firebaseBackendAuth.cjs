@@ -1,5 +1,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { initializeApp, getApps } = require('firebase/app');
+const { getAuth, connectAuthEmulator, signInWithEmailAndPassword } = require('firebase/auth');
+const { getFirestore, connectFirestoreEmulator } = require('firebase/firestore');
 
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
@@ -86,7 +89,38 @@ async function verifyFirebaseIdToken(idToken) {
   };
 }
 
-async function readFirestoreDoc(docPath, bearerToken) {
+async function readFirestoreDoc(docPath, bearerToken, transaction = null) {
+  if (transaction) {
+    const { projectId } = getFirebaseConfig();
+    const fullDocName = `projects/${projectId}/databases/(default)/documents/${docPath}`;
+    const resp = await fetchWithTimeout(
+      `${getFirestoreBaseUrl()}:batchGet`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
+        },
+        body: JSON.stringify({
+          transaction,
+          documents: [fullDocName],
+        }),
+      },
+      6000
+    );
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok) {
+      const msg = data?.[0]?.error?.message || data?.error?.message || `Gagal membaca dokumen transaksi (${resp.status}).`;
+      const err = new Error(msg);
+      err.statusCode = resp.status === 403 ? 403 : 502;
+      throw err;
+    }
+    const item = Array.isArray(data) ? data[0] : data;
+    if (item?.missing) return null;
+    if (item?.found) return item.found.fields || {};
+    return null;
+  }
+
   const url = `${getFirestoreBaseUrl()}/${docPath}`;
   const resp = await fetchWithTimeout(
     url,
@@ -104,6 +138,49 @@ async function readFirestoreDoc(docPath, bearerToken) {
     throw err;
   }
   return data.fields || {};
+}
+
+async function beginFirestoreTransaction(bearerToken) {
+  const url = `${getFirestoreBaseUrl()}:beginTransaction`;
+  const resp = await fetchWithTimeout(
+    url,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
+      },
+      body: JSON.stringify({ options: { readWrite: {} } }),
+    },
+    6000
+  );
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data.transaction) {
+    const err = new Error(data?.error?.message || `Gagal memulai transaksi Firestore (${resp.status}).`);
+    err.statusCode = resp.status === 403 ? 403 : 502;
+    throw err;
+  }
+  return data.transaction;
+}
+
+async function rollbackFirestoreTransaction(transaction, bearerToken) {
+  if (!transaction) return;
+  try {
+    await fetchWithTimeout(
+      `${getFirestoreBaseUrl()}:rollback`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
+        },
+        body: JSON.stringify({ transaction }),
+      },
+      4000
+    );
+  } catch {
+    // Abaikan error rollback saat cleanup
+  }
 }
 
 let trustedWriterCache = {
@@ -166,6 +243,72 @@ function getNumericField(field) {
   return undefined;
 }
 
+let trustedClientPromise = null;
+let trustedClientState = null;
+
+async function getTrustedFirestoreClient() {
+  const { projectId, apiKey, authEmulatorHost, firestoreEmulatorHost } = getFirebaseConfig();
+  let email = (process.env.FIREBASE_TRUSTED_EMAIL || '').trim();
+  let password = (process.env.FIREBASE_TRUSTED_PASSWORD || '').trim();
+
+  if (!email || !password) {
+    const credPath = path.join(ROOT_DIR, '.demo-credentials.local');
+    if (fs.existsSync(credPath)) {
+      const creds = JSON.parse(fs.readFileSync(credPath, 'utf8'));
+      email = creds?.asisten?.email || '';
+      password = creds?.asisten?.password || '';
+    }
+  }
+
+  if (!email || !password || !apiKey) {
+    throw new Error('Kredensial backend tepercaya tidak tersedia.');
+  }
+
+  const cacheKey = `${authEmulatorHost || 'cloud'}:${firestoreEmulatorHost || 'cloud'}:${email}`;
+  if (trustedClientState && trustedClientState.cacheKey === cacheKey) {
+    return trustedClientState;
+  }
+
+  if (!trustedClientPromise) {
+    trustedClientPromise = (async () => {
+      const appName = 'p8-trusted-backend';
+      const existing = getApps().find((a) => a.name === appName);
+      const app =
+        existing ||
+        initializeApp(
+          {
+            apiKey,
+            authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || `${projectId}.firebaseapp.com`,
+            projectId,
+          },
+          appName
+        );
+      const auth = getAuth(app);
+      const db = getFirestore(app);
+      if (!existing) {
+        if (authEmulatorHost) {
+          const [h, p] = authEmulatorHost.split(':');
+          connectAuthEmulator(auth, `http://${h}:${Number(p)}`, { disableWarnings: true });
+        }
+        if (firestoreEmulatorHost) {
+          const [h, p] = firestoreEmulatorHost.split(':');
+          connectFirestoreEmulator(db, h, Number(p));
+        }
+      }
+      await signInWithEmailAndPassword(auth, email, password);
+      trustedClientState = { app, auth, db, cacheKey };
+      return trustedClientState;
+    })();
+  }
+
+  try {
+    return await trustedClientPromise;
+  } catch (err) {
+    trustedClientPromise = null;
+    throw err;
+  }
+}
+
 module.exports = {
   ROOT_DIR,
   loadEnvFile,
@@ -174,6 +317,9 @@ module.exports = {
   fetchWithTimeout,
   verifyFirebaseIdToken,
   readFirestoreDoc,
+  beginFirestoreTransaction,
+  rollbackFirestoreTransaction,
   getTrustedAssistantToken,
+  getTrustedFirestoreClient,
   getNumericField,
 };

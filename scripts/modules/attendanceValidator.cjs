@@ -1,12 +1,5 @@
-const {
-  getFirebaseConfig,
-  getFirestoreBaseUrl,
-  fetchWithTimeout,
-  verifyFirebaseIdToken,
-  readFirestoreDoc,
-  getTrustedAssistantToken,
-  getNumericField,
-} = require('./firebaseBackendAuth.cjs');
+const { doc, runTransaction, serverTimestamp } = require('firebase/firestore');
+const { verifyFirebaseIdToken, getTrustedFirestoreClient } = require('./firebaseBackendAuth.cjs');
 
 const EARTH_RADIUS_METERS = 6371000;
 const DEFAULT_RADIUS_METERS = 100;
@@ -57,88 +50,15 @@ function formatWibTime(date) {
     .replaceAll('.', ':');
 }
 
-async function commitAtomicAttendance({
-  attendanceDocId,
-  sessionId,
-  studentUid,
-  studentName,
-  studentEmail,
-  studentNim,
-  distanceMeters,
-  accuracyMeters,
-  radiusMeters,
-  checkedInAtIso,
-  attendanceTimeWib,
-  writerToken,
-}) {
-  const { projectId, firestoreEmulatorHost } = getFirebaseConfig();
-  const baseCommitUrl = firestoreEmulatorHost
-    ? `http://${firestoreEmulatorHost}/v1/projects/${projectId}/databases/(default)/documents:commit`
-    : `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents:commit`;
-
-  const docName = `projects/${projectId}/databases/(default)/documents/pertemuan8Data/app/attendance/${attendanceDocId}`;
-  const payload = {
-    writes: [
-      {
-        update: {
-          name: docName,
-          fields: {
-            sessionId: { stringValue: sessionId },
-            studentUid: { stringValue: studentUid },
-            studentName: { stringValue: studentName },
-            studentEmail: { stringValue: studentEmail },
-            studentId: { stringValue: studentNim },
-            attendanceTime: { stringValue: attendanceTimeWib },
-            status: { stringValue: 'hadir' },
-            checkedInAt: { stringValue: checkedInAtIso },
-            distanceMeters: { doubleValue: distanceMeters },
-            locationAccuracyMeters: { doubleValue: accuracyMeters },
-            locationValidated: { booleanValue: true },
-            radiusMeters: { doubleValue: radiusMeters },
-          },
-        },
-        updateTransforms: [
-          {
-            fieldPath: 'timestamp',
-            setToServerValue: 'REQUEST_TIME',
-          },
-        ],
-        currentDocument: {
-          exists: false,
-        },
-      },
-    ],
-  };
-
-  const resp = await fetchWithTimeout(
-    baseCommitUrl,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${writerToken}`,
-      },
-      body: JSON.stringify(payload),
-    },
-    8000
-  );
-
-  if (!resp.ok) {
-    const errJson = await resp.json().catch(() => ({}));
-    const rawMsg = errJson?.error?.message || '';
-    if (resp.status === 409 || /ALREADY_EXISTS|already exists|exists/i.test(rawMsg)) {
-      const err = new Error('Kehadiran Anda sudah tercatat pada sesi ini.');
-      err.statusCode = 409;
-      throw err;
-    }
-    const err = new Error(rawMsg || `Gagal menyimpan presensi ke Firestore (${resp.status}).`);
-    err.statusCode = 502;
-    throw err;
-  }
+function createCheckInError(statusCode, message, extra = {}) {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  err.extraPayload = extra;
+  return err;
 }
 
 /**
- * Menangani POST /api/attendance/check-in dengan validasi penuh di sisi server.
+ * Menangani POST /api/attendance/check-in dengan validasi penuh & transaksi ACID Firestore (`runTransaction`).
  * Mengabaikan distance/isWithinRadius/role/uid yang dikirim klien.
  */
 async function handleLocationAttendanceCheckIn(req, res, { rawBody, corsOrigin, sendJson, isRateLimited }) {
@@ -204,175 +124,177 @@ async function handleLocationAttendanceCheckIn(req, res, { rawBody, corsOrigin, 
     return;
   }
 
-  const writerToken = await getTrustedAssistantToken();
+  const { db } = await getTrustedFirestoreClient();
 
-  // 2. Cek profil role user di pertemuan8Data/app/users/{uid}
-  const userFields = await readFirestoreDoc(
-    `pertemuan8Data/app/users/${encodeURIComponent(callerUid)}`,
-    writerToken
-  );
-  if (!userFields) {
-    sendJson(res, 403, { error: 'Profil pengguna Pertemuan-8 tidak ditemukan.' }, corsOrigin);
-    return;
-  }
-  const userRole = userFields.role?.stringValue || '';
-  if (userRole !== 'praktikan' && userRole !== 'Praktikan') {
-    sendJson(res, 403, { error: 'Presensi hanya tersedia untuk akun Praktikan.' }, corsOrigin);
-    return;
-  }
+  try {
+    const savedAttendance = await runTransaction(
+      db,
+      async (tx) => {
+        const userRef = doc(db, 'pertemuan8Data/app/users', callerUid);
+        const sessionRef = doc(db, 'pertemuan8Data/app/sessions', sessionId);
+        const attendanceDocId = `${sessionId}_${callerUid}`;
+        const attendanceRef = doc(db, 'pertemuan8Data/app/attendance', attendanceDocId);
+        const leaveRef = doc(db, 'pertemuan8Data/app/leaveRequests', attendanceDocId);
 
-  // 3. Baca data sesi & konfigurasi laboratorium tepercaya
-  const sessionFields = await readFirestoreDoc(
-    `pertemuan8Data/app/sessions/${encodeURIComponent(sessionId)}`,
-    writerToken
-  );
-  if (!sessionFields) {
-    sendJson(res, 404, { error: 'Sesi praktikum tidak ditemukan.' }, corsOrigin);
-    return;
-  }
+        // Baca user, session, attendance, dan leaveRequests dalam satu transaksi ACID
+        const [userSnap, sessionSnap, attSnap, leaveSnap] = await Promise.all([
+          tx.get(userRef),
+          tx.get(sessionRef),
+          tx.get(attendanceRef),
+          tx.get(leaveRef),
+        ]);
 
-  const sessionStatus = sessionFields.status?.stringValue || '';
-  if (sessionStatus === 'closed' || sessionStatus === 'Selesai') {
-    sendJson(res, 400, { error: 'Sesi presensi sudah ditutup oleh Asisten.' }, corsOrigin);
-    return;
-  }
-  if (sessionStatus !== 'open' && sessionStatus !== 'Berlangsung') {
-    sendJson(res, 400, { error: 'Sesi presensi belum dibuka oleh Asisten.' }, corsOrigin);
-    return;
-  }
+        if (!userSnap.exists()) {
+          throw createCheckInError(403, 'Profil pengguna Pertemuan-8 tidak ditemukan.');
+        }
+        const userData = userSnap.data() || {};
+        const userRole = String(userData.role || '');
+        if (userRole !== 'praktikan' && userRole !== 'Praktikan') {
+          throw createCheckInError(403, 'Presensi hanya tersedia untuk akun Praktikan.');
+        }
 
-  const classId = sessionFields.classId?.stringValue || '';
-  const labLat = getNumericField(sessionFields.labLatitude);
-  const labLon = getNumericField(sessionFields.labLongitude);
-  const radiusMeters = getNumericField(sessionFields.radiusMeters) || DEFAULT_RADIUS_METERS;
-  const maxAccuracyMeters = getNumericField(sessionFields.maxAccuracyMeters) || DEFAULT_MAX_ACCURACY_METERS;
+        if (!sessionSnap.exists()) {
+          throw createCheckInError(404, 'Sesi praktikum tidak ditemukan.');
+        }
+        const sessionData = sessionSnap.data() || {};
+        const sessionStatus = String(sessionData.status || '');
+        if (sessionStatus === 'closed' || sessionStatus === 'Selesai') {
+          throw createCheckInError(400, 'Sesi presensi sudah ditutup oleh Asisten.');
+        }
+        if (sessionStatus !== 'open' && sessionStatus !== 'Berlangsung') {
+          throw createCheckInError(400, 'Sesi presensi belum dibuka oleh Asisten.');
+        }
 
-  if (!isValidCoordinate(labLat, labLon)) {
-    sendJson(res, 400, { error: 'Lokasi laboratorium untuk sesi ini belum dikonfigurasi oleh Asisten.' }, corsOrigin);
-    return;
-  }
+        const classId = String(sessionData.classId || '');
+        const labLat = sessionData.labLatitude;
+        const labLon = sessionData.labLongitude;
+        const radiusMeters =
+          typeof sessionData.radiusMeters === 'number' && Number.isFinite(sessionData.radiusMeters)
+            ? sessionData.radiusMeters
+            : DEFAULT_RADIUS_METERS;
+        const maxAccuracyMeters =
+          typeof sessionData.maxAccuracyMeters === 'number' && Number.isFinite(sessionData.maxAccuracyMeters)
+            ? sessionData.maxAccuracyMeters
+            : DEFAULT_MAX_ACCURACY_METERS;
 
-  // 4. Cek membership/enrollment Praktikan pada kelas sesi ini
-  const enrollmentId = `${classId}_${callerUid}`;
-  const enrollmentFields = await readFirestoreDoc(
-    `pertemuan8Data/app/enrollments/${encodeURIComponent(enrollmentId)}`,
-    writerToken
-  );
-  if (!enrollmentFields) {
-    sendJson(res, 403, { error: 'Anda tidak terdaftar sebagai peserta pada kelas praktikum ini.' }, corsOrigin);
-    return;
-  }
+        if (!isValidCoordinate(labLat, labLon)) {
+          throw createCheckInError(400, 'Lokasi laboratorium untuk sesi ini belum dikonfigurasi oleh Asisten.');
+        }
 
-  // 5. Cek duplikasi presensi dan konflik izin yang sudah disetujui
-  const attendanceDocId = `${sessionId}_${callerUid}`;
-  const existingAtt = await readFirestoreDoc(
-    `pertemuan8Data/app/attendance/${encodeURIComponent(attendanceDocId)}`,
-    writerToken
-  );
-  if (existingAtt) {
-    sendJson(res, 409, { error: 'Kehadiran Anda sudah tercatat pada sesi ini.' }, corsOrigin);
-    return;
-  }
+        // Cek membership / enrollment di dalam transaksi yang sama
+        const enrollmentRef = doc(db, 'pertemuan8Data/app/enrollments', `${classId}_${callerUid}`);
+        const enrollmentSnap = await tx.get(enrollmentRef);
+        if (!enrollmentSnap.exists()) {
+          throw createCheckInError(403, 'Anda tidak terdaftar sebagai peserta pada kelas praktikum ini.');
+        }
 
-  const existingLeave = await readFirestoreDoc(
-    `pertemuan8Data/app/leaveRequests/${encodeURIComponent(attendanceDocId)}`,
-    writerToken
-  );
-  if (existingLeave && existingLeave.status?.stringValue === 'approved') {
-    sendJson(
-      res,
-      409,
-      { error: 'Presensi ditolak karena Anda telah memiliki izin yang disetujui pada sesi ini.' },
-      corsOrigin
-    );
-    return;
-  }
+        // Cek duplikasi dan konflik izin yang sudah disetujui
+        if (attSnap.exists()) {
+          throw createCheckInError(409, 'Kehadiran Anda sudah tercatat pada sesi ini.');
+        }
+        if (leaveSnap.exists() && leaveSnap.data()?.status === 'approved') {
+          throw createCheckInError(
+            409,
+            'Presensi ditolak karena Anda telah memiliki izin yang disetujui pada sesi ini.'
+          );
+        }
 
-  // 6. Hitung ulang jarak Haversine & validasi di sisi server
-  const distanceMeters = calculateHaversineDistanceMeters(labLat, labLon, userLat, userLon);
-  if (accuracyMeters > maxAccuracyMeters) {
-    sendJson(
-      res,
-      422,
-      {
-        error: 'Akurasi lokasi belum mencukupi. Coba periksa lokasi kembali.',
-        distanceMeters,
-        accuracyMeters,
+        // Hitung ulang jarak Haversine & validasi akurasi/radius di server
+        const distanceMeters = calculateHaversineDistanceMeters(labLat, labLon, userLat, userLon);
+        if (accuracyMeters > maxAccuracyMeters) {
+          throw createCheckInError(422, 'Akurasi lokasi belum mencukupi. Coba periksa lokasi kembali.', {
+            distanceMeters,
+            accuracyMeters,
+          });
+        }
+        if (distanceMeters > radiusMeters) {
+          throw createCheckInError(
+            422,
+            'Anda berada di luar radius laboratorium. Silakan mendekat ke lokasi praktikum.',
+            { distanceMeters, radiusMeters }
+          );
+        }
+        if (
+          distanceMeters >= radiusMeters * 0.9 &&
+          distanceMeters + accuracyMeters > radiusMeters &&
+          accuracyMeters > 15
+        ) {
+          throw createCheckInError(
+            422,
+            'Akurasi lokasi belum mencukupi di batas radius. Coba periksa lokasi kembali.',
+            { distanceMeters, radiusMeters }
+          );
+        }
+
+        const now = new Date();
+        const checkedInAtIso = now.toISOString();
+        const attendanceTimeWib = `${formatWibTime(now)} WIB`;
+        const studentName = userData.name || tokenEmail.split('@')[0] || 'Praktikan';
+        const studentEmail = String(userData.email || tokenEmail || '').toLowerCase();
+        const studentNim = userData.nim || studentEmail.split('@')[0] || callerUid;
+        const cleanAcc = Number(accuracyMeters.toFixed(1));
+
+        tx.set(attendanceRef, {
+          sessionId,
+          studentUid: callerUid,
+          studentName,
+          studentEmail,
+          studentId: studentNim,
+          attendanceTime: attendanceTimeWib,
+          status: 'hadir',
+          checkedInAt: checkedInAtIso,
+          distanceMeters,
+          locationAccuracyMeters: cleanAcc,
+          locationValidated: true,
+          radiusMeters,
+          timestamp: serverTimestamp(),
+        });
+
+        return {
+          id: attendanceDocId,
+          sessionId,
+          studentUid: callerUid,
+          studentName,
+          studentEmail,
+          studentId: studentNim,
+          status: 'hadir',
+          checkedInAt: checkedInAtIso,
+          attendanceTime: attendanceTimeWib,
+          distanceMeters,
+          locationAccuracyMeters: cleanAcc,
+          locationValidated: true,
+          radiusMeters,
+        };
       },
-      corsOrigin
+      { maxAttempts: 3 }
     );
-    return;
-  }
-  if (distanceMeters > radiusMeters) {
-    sendJson(
-      res,
-      422,
-      {
-        error: 'Anda berada di luar radius laboratorium. Silakan mendekat ke lokasi praktikum.',
-        distanceMeters,
-        radiusMeters,
-      },
-      corsOrigin
-    );
-    return;
-  }
-  if (distanceMeters >= radiusMeters * 0.9 && distanceMeters + accuracyMeters > radiusMeters && accuracyMeters > 15) {
-    sendJson(
-      res,
-      422,
-      {
-        error: 'Akurasi lokasi belum mencukupi di batas radius. Coba periksa lokasi kembali.',
-        distanceMeters,
-        radiusMeters,
-      },
-      corsOrigin
-    );
-    return;
-  }
 
-  // 7. Commit atomik dengan precondition exists: false dan server REQUEST_TIME
-  const now = new Date();
-  const checkedInAtIso = now.toISOString();
-  const attendanceTimeWib = `${formatWibTime(now)} WIB`;
-  const studentName = userFields.name?.stringValue || tokenEmail.split('@')[0] || 'Praktikan';
-  const studentEmail = (userFields.email?.stringValue || tokenEmail || '').toLowerCase();
-  const studentNim = userFields.nim?.stringValue || studentEmail.split('@')[0] || callerUid;
-
-  await commitAtomicAttendance({
-    attendanceDocId,
-    sessionId,
-    studentUid: callerUid,
-    studentName,
-    studentEmail,
-    studentNim,
-    distanceMeters,
-    accuracyMeters: Number(accuracyMeters.toFixed(1)),
-    radiusMeters,
-    checkedInAtIso,
-    attendanceTimeWib,
-    writerToken,
-  });
-
-  sendJson(
-    res,
-    201,
-    {
-      id: attendanceDocId,
-      sessionId,
-      studentUid: callerUid,
-      studentName,
-      studentEmail,
-      studentId: studentNim,
-      status: 'hadir',
-      checkedInAt: checkedInAtIso,
-      attendanceTime: attendanceTimeWib,
-      distanceMeters,
-      locationAccuracyMeters: Number(accuracyMeters.toFixed(1)),
-      locationValidated: true,
-      radiusMeters,
-    },
-    corsOrigin
-  );
+    sendJson(res, 201, savedAttendance, corsOrigin);
+  } catch (err) {
+    if (err?.statusCode) {
+      sendJson(res, err.statusCode, { error: err.message, ...(err.extraPayload || {}) }, corsOrigin);
+      return;
+    }
+    const rawCode = String(err?.code || '');
+    if (rawCode.includes('already-exists')) {
+      sendJson(res, 409, { error: 'Kehadiran Anda sudah tercatat pada sesi ini.' }, corsOrigin);
+      return;
+    }
+    if (rawCode.includes('aborted') || rawCode.includes('failed-precondition')) {
+      sendJson(
+        res,
+        409,
+        { error: 'Status sesi atau presensi berubah bersamaan. Silakan perbarui lalu coba lagi.' },
+        corsOrigin
+      );
+      return;
+    }
+    if (rawCode.includes('permission-denied')) {
+      sendJson(res, 403, { error: err.message || 'Akses ditolak oleh Firestore Security Rules.' }, corsOrigin);
+      return;
+    }
+    sendJson(res, 502, { error: err?.message || 'Gagal menyimpan presensi ke Firestore.' }, corsOrigin);
+  }
 }
 
 module.exports = {

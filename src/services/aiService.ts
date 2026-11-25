@@ -98,7 +98,7 @@ function classifyReasonLocally(reason: string): { category: string; confidence: 
  * Klasifikasi alasan izin praktikan melalui backend proxy lokal tepercaya (Gemini API alternatif).
  *
  * Keamanan:
- * - Tidak menyimpan GEMINI_API_KEY di sisi klien (hanya di backend 127.0.0.1:3001).
+ * - Tidak menyimpan GEMINI_API_KEY di sisi klien (hanya di backend 127.0.0.1:3002).
  * - Mengirim hanya teks alasan izin dan leaveId beserta Firebase ID token terverifikasi.
  * - Kegagalan AI tidak pernah membatalkan pengajuan izin; keputusan mutlak ada pada Asisten.
  */
@@ -127,7 +127,7 @@ export async function classifyLeaveReason(
 
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 11000);
+    const timeoutId = setTimeout(() => controller.abort(), 22000);
 
     const response = await fetch(`${baseUrl}/api/classify`, {
       method: 'POST',

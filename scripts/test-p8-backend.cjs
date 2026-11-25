@@ -319,6 +319,39 @@ async function run() {
       assert.equal(matches.length, 1);
     });
 
+    await runCase('TC-21B', 'Transaksi ACID konsisten saat penutupan sesi berpacu dengan check-in', async () => {
+      const raceSessionId = 'ses-race-close-1';
+      await setFsDoc(`pertemuan8Data/app/sessions/${raceSessionId}`, makeSessionFields('open'));
+      const closeUrl = `http://${FS_EMU}/v1/projects/${PROJECT_ID}/databases/(default)/documents/pertemuan8Data/app/sessions/${raceSessionId}?updateMask.fieldPaths=status`;
+      const [checkRes, closeResp] = await Promise.all([
+        checkIn(praktikanOk.idToken, {
+          sessionId: raceSessionId,
+          latitude: labLat,
+          longitude: labLon,
+          accuracyMeters: 10,
+          timestampMs: Date.now(),
+        }),
+        fetch(closeUrl, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' },
+          body: JSON.stringify({ fields: { status: { stringValue: 'closed' } } }),
+        }),
+      ]);
+      assert.equal(closeResp.ok, true);
+      // Harus berupa hasil deterministik: 201 (sebelum tutup), 400 (sesudah tutup), atau 409 (ABORTED konflik transaksi)
+      assert.ok([201, 400, 409].includes(checkRes.status), `Unexpected status: ${checkRes.status}`);
+
+      // Check-in setelah sesi pasti tertutup wajib selalu ditolak 400/409
+      const afterClose = await checkIn(praktikanConcurrent.idToken, {
+        sessionId: raceSessionId,
+        latitude: labLat,
+        longitude: labLon,
+        accuracyMeters: 10,
+        timestampMs: Date.now(),
+      });
+      assert.equal(afterClose.status, 400, JSON.stringify(afterClose.data));
+    });
+
     await runCase('TC-22', 'Praktikan dengan izin approved ditolak check-in (HTTP 409) & CORS tidak dikenal diblokir', async () => {
       const leaveRes = await checkIn(praktikanLeave.idToken, {
         sessionId: openSessionId,
