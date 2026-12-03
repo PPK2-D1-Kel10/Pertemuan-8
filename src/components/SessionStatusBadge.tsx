@@ -1,25 +1,50 @@
-import { Text, View } from 'react-native';
-import { ds } from '@/styles/dashboard';
-import type { SessionStatus } from '@/types';
+import { StyleSheet, Text, View } from 'react-native';
+import { academicTheme } from '@/styles/theme';
+import { getSessionStatusLabel, type SessionStatus } from '@/types';
 
-export type SessionStatusBadgeProps = {
-  status: SessionStatus;
-};
-
-export function SessionStatusBadge({ status }: SessionStatusBadgeProps) {
-  const live = status === 'Berlangsung';
-  const done = status === 'Selesai';
+export function SessionStatusBadge({ status }: { status: SessionStatus | string }) {
+  const label = getSessionStatusLabel(status);
+  const style =
+    label === 'Berlangsung'
+      ? styles.open
+      : label === 'Selesai'
+        ? styles.closed
+        : styles.scheduled;
 
   return (
-    <View
-      accessible
-      accessibilityLabel={'Status sesi: ' + status}
-      accessibilityLiveRegion="polite"
-      style={[ds.badge, live ? ds.liveBadge : done ? ds.doneBadge : ds.pendingBadge]}
-    >
-      <Text style={[ds.badgeText, live && ds.liveText, done && ds.doneText]}>{status}</Text>
+    <View style={[styles.badge, style]}>
+      <View style={[styles.dot, { backgroundColor: style.color }]} />
+      <Text style={[styles.text, { color: style.color }]}>{label}</Text>
     </View>
   );
 }
 
-export default SessionStatusBadge;
+const styles = StyleSheet.create({
+  badge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderWidth: 1,
+  },
+  scheduled: {
+    backgroundColor: academicTheme.warningSoft,
+    borderColor: academicTheme.warningBorder,
+    color: academicTheme.warning,
+  },
+  open: {
+    backgroundColor: academicTheme.successSoft,
+    borderColor: academicTheme.successBorder,
+    color: academicTheme.success,
+  },
+  closed: {
+    backgroundColor: academicTheme.surfaceMuted,
+    borderColor: academicTheme.border,
+    color: academicTheme.textSecondary,
+  },
+  dot: { width: 7, height: 7, borderRadius: 999 },
+  text: { fontSize: 12, fontWeight: '700' },
+});

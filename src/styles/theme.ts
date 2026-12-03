@@ -1,29 +1,58 @@
-export const glassTheme = {
-  background: '#606B91',
-  surface: 'rgba(235,239,255,0.10)',
-  surfaceStrong: 'rgba(235,239,255,0.16)',
-  border: 'rgba(255,255,255,0.25)',
-  text: '#FFFFFF',
-  muted: '#F0F2FB',
-  icon: '#E4EBFF',
-  primary: '#1465CF',
-  drawer: '#525E80',
-} as const;
+export const academicTheme = {
+  // Mandatory design system colors
+  primary: '#2563EB',
+  primaryHover: '#1D4ED8',
+  primarySoft: '#EFF6FF',
+  primaryBorder: '#BFDBFE',
 
-export const theme = {
-  colors: {
-    primary: '#2563EB',
-    background: '#F1F5FB',
-    surface: '#FFFFFF',
-    input: '#F8FAFD',
-    text: '#15233B',
-    label: '#263650',
-    muted: '#62718A',
-    placeholder: '#8390A4',
-    border: '#CBD5E1',
-    borderSoft: '#E1E8F2',
-    error: '#B42318',
+  background: '#F8FAFC',
+  surface: '#FFFFFF',
+  surfaceMuted: '#F1F5F9',
+  surfaceStrong: '#F1F5F9',
+
+  text: '#0F172A',
+  textSecondary: '#64748B',
+  muted: '#64748B',
+  icon: '#334155',
+
+  border: '#E2E8F0',
+  borderStrong: '#CBD5E1',
+  drawer: '#FFFFFF',
+
+  success: '#16A34A',
+  successSoft: '#DCFCE7',
+  successBorder: '#BBF7D0',
+
+  warning: '#D97706',
+  warningSoft: '#FEF3C7',
+  warningBorder: '#FDE68A',
+
+  error: '#DC2626',
+  errorSoft: '#FEE2E2',
+  errorBorder: '#FECACA',
+
+  dark: {
+    background: '#0F172A',
+    surface: '#1E293B',
+    text: '#F8FAFC',
+    muted: '#94A3B8',
+    border: '#334155',
   },
-  spacing: { small: 8, medium: 16, large: 24 },
-  radius: { control: 12, card: 24 },
-} as const;
+
+  spacing: {
+    xs: 4,
+    sm: 8,
+    md: 12,
+    lg: 16,
+    xl: 24,
+    xxl: 32,
+  },
+  radius: {
+    sm: 8,
+    md: 12,
+    lg: 16,
+    pill: 999,
+  },
+};
+
+export const glassTheme = academicTheme;

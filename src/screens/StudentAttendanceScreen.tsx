@@ -1,3 +1,4 @@
+import { LocationRadiusView } from '@/components/LocationRadiusView';
 import { QrScanner } from '@/components/QrScanner';
 import { sessionInTime, useNow } from '@/utils/sessionTime';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -88,6 +89,13 @@ export default function StudentAttendanceScreen() {
             <Text style={checked.valid ? ds.successText : ds.noticeText}>{checked.valid ? `Lokasi valid: ${checked.distance} m dari ${LAB.name}.` : checked.message}</Text>
             {checked.accuracy != null && <Text style={ds.small}>Akurasi GPS ±{Math.round(checked.accuracy)} m</Text>}
           </View>}
+          <LocationRadiusView
+            labName={LAB.name}
+            radiusMeters={LAB.radiusMeters}
+            distanceMeters={checked?.distance}
+            accuracyMeters={checked?.accuracy ?? undefined}
+            isWithinRadius={checked?.valid}
+          />
           {locationError ? <Text accessibilityRole="alert" style={ds.loginError}>{locationError}</Text> : null}
           <Button label={locating ? 'Mengambil lokasi…' : checked || locationError ? 'Cek lokasi lagi' : 'Cek lokasi & presensi'} disabled={blocked || locating || !token} onPress={check} />
         </>}
