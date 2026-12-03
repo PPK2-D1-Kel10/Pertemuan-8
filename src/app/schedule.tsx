@@ -1,12 +1,8 @@
-import { useAuth } from '@/context/AuthContext';
-import { useDemo } from '@/context/DemoContext';
+import { useApp } from '@/context/AppContext';
 import AssistantSessionScreen from '@/screens/AssistantSessionScreen';
 import ScheduleScreen from '@/screens/ScheduleScreen';
 
 export default function ScheduleRoute() {
-  const { user, isAssistant } = useAuth();
-  const { state: demoState } = useDemo();
-  const assistant = user ? isAssistant : demoState.role === 'Asisten';
-
-  return assistant ? <AssistantSessionScreen /> : <ScheduleScreen />;
+  const { state } = useApp();
+  return state.role === 'Asisten' ? <AssistantSessionScreen /> : <ScheduleScreen />;
 }

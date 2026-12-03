@@ -1,238 +1,86 @@
 rules_version = '2';
-
-// Combined Firestore Security Rules: ZerovaApp + Sprint 2 (sprint2Data/app) + Pertemuan 8 (pertemuan8Data/app)
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // =========================================================================
-    // 0. GLOBAL HELPER FUNCTIONS
-    // =========================================================================
-    function isSignedIn() {
-      return request.auth != null && request.auth.uid != null;
+    function signedIn() { return request.auth != null; }
+    function profile() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function assistant() { return signedIn() && profile().role == 'Asisten'; }
+    function student() { return signedIn() && profile().role == 'Praktikan'; }
+    function session(id) { return get(/databases/$(database)/documents/sessions/$(id)).data; }
+    function text(value, min, max) { return value is string && value.size() >= min && value.size() <= max; }
+    function ownsRecord(data) {
+      return signedIn() && (data.studentId == request.auth.uid || (assistant() && data.assistantId == request.auth.uid));
     }
-
-    function isSuperAdmin() {
-      return isSignedIn()
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'super_admin';
+    function newRecord(id, data) {
+      let s = session(data.sessionId);
+      return student()
+        && id == data.sessionId + '_' + request.auth.uid
+        && data.studentId == request.auth.uid
+        && data.studentName == profile().name && data.studentNumber == profile().nim
+        && data.assistantId == s.assistantId
+        && enrolled(s.assistantId) && s.deleted == false
+        && data.createdAt == request.time;
     }
-
-    function getSprint2UserData(uid) {
-      return get(/databases/$(database)/documents/sprint2Data/app/users/$(uid)).data;
+    function enrolled(assistantId) {
+      return student() && exists(/databases/$(database)/documents/enrollments/$(assistantId + '_' + request.auth.uid));
     }
-
-    function isSprint2Assistant() {
-      return isSignedIn()
-        && exists(/databases/$(database)/documents/sprint2Data/app/users/$(request.auth.uid))
-        && (getSprint2UserData(request.auth.uid).role == 'asisten' || getSprint2UserData(request.auth.uid).role == 'Asisten');
+    function ownMissingRecord(id) {
+      return signedIn() && id.matches('^[A-Za-z0-9]+_' + request.auth.uid + '$');
     }
-
-    function getP8UserData(uid) {
-      return get(/databases/$(database)/documents/pertemuan8Data/app/users/$(uid)).data;
+    match /users/{uid} {
+      allow get: if signedIn() && (uid == request.auth.uid || assistant());
+      allow list: if false;
+      allow create: if signedIn() && uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'name', 'nim', 'role'])
+        && request.resource.data.uid == uid
+        && request.resource.data.email == request.auth.token.email
+        && text(request.resource.data.name, 2, 100)
+        && request.resource.data.nim.matches('^[a-zA-Z0-9._-]{3,30}$')
+        && request.resource.data.role == 'Praktikan';
+      // Role changes are performed by a trusted project administrator through the Console/Admin SDK.
+      allow update, delete: if false;
     }
-
-    function isP8Assistant() {
-      return isSignedIn()
-        && exists(/databases/$(database)/documents/pertemuan8Data/app/users/$(request.auth.uid))
-        && (getP8UserData(request.auth.uid).role == 'asisten' || getP8UserData(request.auth.uid).role == 'Asisten');
+    match /enrollments/{id} {
+      allow read: if ownsRecord(resource.data);
+      allow write: if false;
     }
-
-    function isValidP8LabConfig(data) {
-      return data.labName is string
-        && data.labName.size() > 0
-        && data.labLatitude is number
-        && data.labLatitude >= -90 && data.labLatitude <= 90
-        && data.labLongitude is number
-        && data.labLongitude >= -180 && data.labLongitude <= 180
-        && data.radiusMeters is number
-        && data.radiusMeters >= 10 && data.radiusMeters <= 5000;
+    match /classes/{id} {
+      allow read: if assistant() && resource.data.assistantId == request.auth.uid;
+      allow write: if false;
     }
-
-    // =========================================================================
-    // 1. LEGACY APP RULES (ZEROVAAPP / POJECT-POSTUTS)
-    // =========================================================================
-    match /mahasiswa/{docId} {
-      allow read: if isSignedIn();
-      allow write: if isSuperAdmin();
+    match /sessions/{id} {
+      allow read: if signedIn() && ((assistant() && resource.data.assistantId == request.auth.uid) || enrolled(resource.data.assistantId));
+      // All session writes use trusted callable functions and server time.
+      allow write: if false;
     }
-
-    match /users/{userId} {
-      allow get: if isSignedIn() && (request.auth.uid == userId || isSuperAdmin());
-      allow list: if isSuperAdmin();
-      allow create, update, delete: if false;
-    }
-
-    // =========================================================================
-    // 2. PERTEMUAN-7 / SPRINT 2 NAMESPACE RULES: sprint2Data/app/...
-    // Tetap utuh untuk kompatibilitas APK Pertemuan-7
-    // =========================================================================
-    match /sprint2Data/app {
-      match /users/{uid} {
-        allow read: if isSignedIn();
-        allow create: if isSignedIn()
-          && request.auth.uid == uid
-          && request.resource.data.uid == uid
-          && (request.resource.data.role == 'praktikan' || request.resource.data.role == 'Praktikan');
-        allow update: if isSignedIn()
-          && request.auth.uid == uid
-          && (request.resource.data.role == resource.data.role || isSprint2Assistant());
-        allow delete: if false;
-      }
-
-      match /classes/{classId} {
-        allow read: if isSignedIn();
-        allow create: if isSprint2Assistant() && request.resource.data.assistantUid == request.auth.uid;
-        allow update, delete: if isSprint2Assistant() && resource.data.assistantUid == request.auth.uid;
-      }
-
-      match /enrollments/{enrollmentId} {
-        allow read: if isSignedIn();
-        allow create: if isSignedIn();
-        allow update, delete: if isSprint2Assistant();
-      }
-
-      match /sessions/{sessionId} {
-        allow read: if isSignedIn();
-        allow create: if isSprint2Assistant() && request.resource.data.assistantUid == request.auth.uid;
-        allow update, delete: if isSprint2Assistant() && resource.data.assistantUid == request.auth.uid;
-      }
-
-      match /attendance/{attendanceId} {
-        allow read: if isSignedIn();
-        allow create: if isSignedIn()
-          && request.resource.data.studentUid == request.auth.uid
-          && attendanceId == request.resource.data.sessionId + '_' + request.auth.uid
-          && get(/databases/$(database)/documents/sprint2Data/app/sessions/$(request.resource.data.sessionId)).data.status in ['open', 'Berlangsung'];
-        allow update, delete: if false;
-      }
-
-      match /leaveRequests/{leaveId} {
-        allow read: if isSignedIn();
-        allow create: if isSignedIn()
-          && request.resource.data.studentUid == request.auth.uid
-          && request.resource.data.status == 'pending'
-          && leaveId == request.resource.data.sessionId + '_' + request.auth.uid;
-        allow update: if isSignedIn() && (
-          isSprint2Assistant() ||
-          (
-            request.auth.uid == resource.data.studentUid &&
-            resource.data.status == 'pending' &&
-            request.resource.data.status == 'pending' &&
-            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'reviewedBy', 'reviewNotes', 'aiCategory', 'aiConfidence', 'aiStatus', 'aiExplanation'])
-          )
-        );
-        allow delete: if isSprint2Assistant();
-      }
-    }
-
-    // =========================================================================
-    // 3. PERTEMUAN-8 NAMESPACE RULES: pertemuan8Data/app/...
-    // Presensi wajib melalui backend tervalidasi lokasi; Praktikan dilarang bypass
-    // =========================================================================
-    match /pertemuan8Data/app {
-
-      match /users/{uid} {
-        allow read: if isSignedIn() && (request.auth.uid == uid || isP8Assistant());
-        allow create: if isSignedIn()
-          && request.auth.uid == uid
-          && request.resource.data.uid == uid
-          && (
-            (request.resource.data.role == 'praktikan' || request.resource.data.role == 'Praktikan') ||
-            (isSprint2Assistant() && (request.resource.data.role == 'asisten' || request.resource.data.role == 'Asisten'))
-          );
-        allow update: if isSignedIn()
-          && request.auth.uid == uid
-          && (request.resource.data.role == resource.data.role || isP8Assistant());
-        allow delete: if false;
-      }
-
-      match /classes/{classId} {
-        allow read: if isSignedIn();
-        allow create: if isP8Assistant() && request.resource.data.assistantUid == request.auth.uid;
-        allow update, delete: if isP8Assistant() && resource.data.assistantUid == request.auth.uid;
-      }
-
-      match /enrollments/{enrollmentId} {
-        allow read: if isSignedIn() && (
-          resource == null ||
-          resource.data.studentUid == request.auth.uid ||
-          isP8Assistant()
-        );
-        allow create: if isSignedIn()
-          && (request.resource.data.studentUid == request.auth.uid || isP8Assistant())
-          && enrollmentId == request.resource.data.classId + '_' + request.resource.data.studentUid;
-        allow update, delete: if isP8Assistant();
-      }
-
-      match /sessions/{sessionId} {
-        allow read: if isSignedIn();
-        allow create: if isP8Assistant()
-          && request.resource.data.assistantUid == request.auth.uid
-          && request.resource.data.status == 'scheduled'
-          && isValidP8LabConfig(request.resource.data);
-        allow update: if isP8Assistant()
-          && resource.data.assistantUid == request.auth.uid
-          && (
-            // Jika sesi masih scheduled, boleh edit jadwal & lokasi lab
-            (resource.data.status == 'scheduled' && isValidP8LabConfig(request.resource.data)) ||
-            // Jika sudah tidak scheduled, lokasi dan radius laboratorium terkunci
-            (
-              resource.data.status != 'scheduled' &&
-              !request.resource.data.diff(resource.data).affectedKeys().hasAny(['labName', 'labLatitude', 'labLongitude', 'radiusMeters', 'maxAccuracyMeters'])
-            )
-          );
-        allow delete: if isP8Assistant()
-          && resource.data.assistantUid == request.auth.uid
-          && resource.data.status == 'scheduled';
-      }
-
-      match /attendance/{attendanceId} {
-        // Praktikan hanya membaca presensi miliknya; Asisten membaca sesi yang dikelolanya
-        // resource == null mengizinkan pengecekan eksistensi dokumen (404) tanpa bocor data
-        allow read: if isSignedIn() && (
-          resource == null ||
-          resource.data.studentUid == request.auth.uid ||
-          (
-            isP8Assistant() &&
-            get(/databases/$(database)/documents/pertemuan8Data/app/sessions/$(resource.data.sessionId)).data.assistantUid == request.auth.uid
-          )
-        );
-        // Praktikan dilarang menulis presensi langsung; hanya backend tepercaya berotoritas
-        allow create: if isP8Assistant()
-          && request.resource.data.locationValidated == true
-          && attendanceId == request.resource.data.sessionId + '_' + request.resource.data.studentUid
-          && get(/databases/$(database)/documents/pertemuan8Data/app/sessions/$(request.resource.data.sessionId)).data.status in ['open', 'Berlangsung'];
-        allow update, delete: if false;
-      }
-
-      match /leaveRequests/{leaveId} {
-        allow read: if isSignedIn() && (
-          resource == null ||
-          resource.data.studentUid == request.auth.uid ||
-          isP8Assistant()
-        );
-        allow create: if isSignedIn()
-          && request.resource.data.studentUid == request.auth.uid
-          && request.resource.data.status == 'pending'
-          && leaveId == request.resource.data.sessionId + '_' + request.auth.uid;
-        allow update: if isSignedIn() && (
-          isP8Assistant() ||
-          (
-            request.auth.uid == resource.data.studentUid &&
-            resource.data.status == 'pending' &&
-            request.resource.data.status == 'pending' &&
-            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'reviewedBy', 'reviewNotes', 'aiCategory', 'aiConfidence', 'aiStatus', 'aiExplanation'])
-          )
-        );
-        allow delete: if isP8Assistant();
-      }
-    }
-
-    // =========================================================================
-    // 4. DEFAULT DENY
-    // =========================================================================
-    match /{document=**} {
+    match /attendanceChallenges/{id} {
+      // Tokens are returned only by the owner's generate callable; never readable by students.
       allow read, write: if false;
     }
+    match /attendance/{id} {
+      allow get: if (resource == null && ownMissingRecord(id)) || ownsRecord(resource.data);
+      allow list: if ownsRecord(resource.data);
+      // QR, membership, time and location are checked atomically by submitQrAttendance.
+      allow create, update, delete: if false;
+    }
+    match /permissions/{id} {
+      allow get: if (resource == null && ownMissingRecord(id)) || ownsRecord(resource.data);
+      allow list: if ownsRecord(resource.data);
+      allow create: if request.resource.data.keys().hasOnly(['sessionId', 'assistantId', 'studentId', 'studentName', 'studentNumber', 'createdAt', 'reason', 'status', 'aiStatus', 'aiCategory', 'reviewedAt', 'reviewedBy'])
+        && newRecord(id, request.resource.data)
+        && !exists(/databases/$(database)/documents/attendance/$(id))
+        && text(request.resource.data.reason, 10, 2000)
+        && request.resource.data.status == 'Menunggu Pemeriksaan'
+        && request.resource.data.aiStatus == 'pending' && request.resource.data.aiCategory == null
+        && request.resource.data.reviewedAt == null && request.resource.data.reviewedBy == null;
+      allow update: if assistant() && resource.data.assistantId == request.auth.uid
+        && resource.data.status == 'Menunggu Pemeriksaan'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedAt', 'reviewedBy', 'reviewNotes'])
+        && (!('reviewNotes' in request.resource.data) || text(request.resource.data.reviewNotes, 0, 1000))
+        && (request.resource.data.status != 'Diterima' || !exists(/databases/$(database)/documents/attendance/$(id)))
+        && request.resource.data.status in ['Diterima', 'Ditolak']
+        && request.resource.data.reviewedAt == request.time && request.resource.data.reviewedBy == request.auth.uid;
+      allow delete: if false;
+    }
+    match /{document=**} { allow read, write: if false; }
   }
 }

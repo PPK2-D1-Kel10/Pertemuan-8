@@ -40,14 +40,14 @@ function loadEnvFile(filePath, { override = false } = {}) {
 
 // Muat env backend lokal terlebih dahulu, lalu .env untuk konfigurasi publik Firebase
 loadEnvFile(path.join(ROOT_DIR, '.env.backend.local'), { override: true });
+loadEnvFile(path.join(ROOT_DIR, '.env.local'), { override: false });
 loadEnvFile(path.join(ROOT_DIR, '.env'), { override: false });
 
-const HOST = process.env.AI_PROXY_HOST || '127.0.0.1';
+const HOST = '127.0.0.1';
 const PORT = Number(process.env.AI_PROXY_PORT || process.env.PORT || 3001);
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
 const PREFERRED_GEMINI_MODEL = (process.env.GEMINI_MODEL || '').trim();
-const FIREBASE_PROJECT_ID = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || 'zerovaapp';
-const FIREBASE_API_KEY = process.env.EXPO_PUBLIC_FIREBASE_API_KEY || '';
+const FIREBASE_PROJECT_ID = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || '';
 
 const ALLOWED_ORIGINS = new Set(
   (process.env.ALLOWED_ORIGINS || 'http://localhost:8081,http://127.0.0.1:8081')
@@ -89,10 +89,15 @@ let geminiState = {
   model: null,
   lastError: GEMINI_API_KEY ? 'Belum diverifikasi' : 'GEMINI_API_KEY belum diisi di .env.backend.local',
 };
-let trustedWriterCache = {
-  idToken: null,
-  expiresAt: 0,
-};
+let adminApp;
+function adminServices() {
+  const { initializeApp, applicationDefault } = require('../functions/node_modules/firebase-admin/app');
+  const { getFirestore } = require('../functions/node_modules/firebase-admin/firestore');
+  const { getAuth } = require('../functions/node_modules/firebase-admin/auth');
+  if (!FIREBASE_PROJECT_ID) throw new Error('Isi EXPO_PUBLIC_FIREBASE_PROJECT_ID pada .env.local.');
+  if (!adminApp) adminApp = initializeApp({ projectId: FIREBASE_PROJECT_ID, ...(process.env.FIRESTORE_EMULATOR_HOST ? {} : { credential: applicationDefault() }) }, 'gemini-proxy');
+  return { db: getFirestore(adminApp), auth: getAuth(adminApp) };
+}
 
 function isRateLimited(key) {
   const now = Date.now();
@@ -243,126 +248,24 @@ async function verifyGeminiFreeTierModel(forceRefresh = false) {
 }
 
 async function verifyFirebaseIdToken(idToken) {
-  if (!FIREBASE_API_KEY) {
-    throw new Error('Konfigurasi Firebase API key tidak tersedia di server.');
-  }
-  const resp = await fetchWithTimeout(
-    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(FIREBASE_API_KEY)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ idToken }),
-    },
-    6000
-  );
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok || !Array.isArray(data.users) || !data.users[0]?.localId) {
-    const err = new Error('Token Firebase tidak valid atau sudah kedaluwarsa.');
-    err.statusCode = 401;
-    throw err;
-  }
-  return { uid: data.users[0].localId };
+  try { return await adminServices().auth.verifyIdToken(idToken); }
+  catch { const error = new Error('Token Firebase tidak valid atau sudah kedaluwarsa.'); error.statusCode = 401; throw error; }
 }
 
-async function readFirestoreDoc(docPath, bearerToken) {
-  const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/${docPath}`;
-  const resp = await fetchWithTimeout(
-    url,
-    {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${bearerToken}` },
-    },
-    6000
-  );
-  if (resp.status === 404) return null;
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok) {
-    const err = new Error(data?.error?.message || `Gagal membaca dokumen Firestore (${resp.status}).`);
-    err.statusCode = resp.status === 403 ? 403 : 502;
-    throw err;
-  }
-  return data.fields || {};
-}
-
-async function getTrustedAssistantToken() {
-  const now = Date.now();
-  if (trustedWriterCache.idToken && now < trustedWriterCache.expiresAt - 60000) {
-    return trustedWriterCache.idToken;
-  }
-
-  let email = (process.env.FIREBASE_TRUSTED_EMAIL || '').trim();
-  let password = (process.env.FIREBASE_TRUSTED_PASSWORD || '').trim();
-
-  if (!email || !password) {
-    const credPath = path.join(ROOT_DIR, '.demo-credentials.local');
-    if (fs.existsSync(credPath)) {
-      const creds = JSON.parse(fs.readFileSync(credPath, 'utf8'));
-      email = creds?.asisten?.email || '';
-      password = creds?.asisten?.password || '';
-    }
-  }
-
-  if (!email || !password || !FIREBASE_API_KEY) {
-    throw new Error('Kredensial backend tepercaya tidak tersedia.');
-  }
-
-  const resp = await fetchWithTimeout(
-    `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(FIREBASE_API_KEY)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password, returnSecureToken: true }),
-    },
-    6000
-  );
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok || !data.idToken) {
-    throw new Error(data?.error?.message || 'Autentikasi backend tepercaya gagal.');
-  }
-
-  const expiresInSec = Number(data.expiresIn || 3600);
-  trustedWriterCache = {
-    idToken: data.idToken,
-    expiresAt: now + expiresInSec * 1000,
-  };
-  return data.idToken;
+async function readFirestoreDoc(docPath) {
+  const snapshot = await adminServices().db.doc(docPath).get();
+  if (!snapshot.exists) return null;
+  return Object.fromEntries(Object.entries(snapshot.data()).map(([key, value]) => [key, { stringValue: value }]));
 }
 
 async function writeAiResultToFirestore(leaveId, aiResult) {
-  const writerToken = await getTrustedAssistantToken();
-  const mask = [
-    'updateMask.fieldPaths=aiCategory',
-    'updateMask.fieldPaths=aiConfidence',
-    'updateMask.fieldPaths=aiExplanation',
-    'updateMask.fieldPaths=aiStatus',
-  ].join('&');
-  const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/sprint2Data/app/leaveRequests/${encodeURIComponent(leaveId)}?${mask}`;
-
-  const payload = {
-    fields: {
-      aiCategory: { stringValue: aiResult.category },
-      aiConfidence: { doubleValue: aiResult.confidence },
-      aiExplanation: { stringValue: aiResult.explanation },
-      aiStatus: { stringValue: aiResult.status },
-    },
-  };
-
-  const resp = await fetchWithTimeout(
-    url,
-    {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${writerToken}`,
-      },
-      body: JSON.stringify(payload),
-    },
-    6000
-  );
-  if (!resp.ok) {
-    const errBody = await resp.text().catch(() => '');
-    throw new Error(`Gagal menyimpan hasil AI ke Firestore (${resp.status}): ${errBody}`);
-  }
+  const { db } = adminServices();
+  const ref = db.doc(`permissions/${leaveId}`);
+  await db.runTransaction(async tx => {
+    const snapshot = await tx.get(ref);
+    if (!snapshot.exists) throw new Error('Pengajuan tidak ditemukan.');
+    tx.update(ref, { aiCategory: aiResult.category, aiConfidence: aiResult.confidence, aiExplanation: aiResult.explanation, aiStatus: 'completed', aiModelVersion: aiResult.model });
+  });
 }
 
 async function classifyWithGemini(reasonOnly, modelName) {
@@ -493,11 +396,11 @@ const server = http.createServer(async (req, res) => {
       const rawReason = typeof parsedBody.reason === 'string' ? parsedBody.reason.replace(/\s+/g, ' ').trim() : '';
       const leaveId = typeof parsedBody.leaveId === 'string' ? parsedBody.leaveId.trim() : '';
 
-      if (!rawReason || rawReason.length > 1000) {
-        sendJson(res, 400, { error: 'Field "reason" wajib diisi (maksimal 1000 karakter).' }, corsOrigin);
+      if (!rawReason || rawReason.length > 2000) {
+        sendJson(res, 400, { error: 'Field "reason" wajib diisi (maksimal 2000 karakter).' }, corsOrigin);
         return;
       }
-      if (!leaveId || !/^[a-zA-Z0-9_-]{3,140}$/.test(leaveId)) {
+      if (!leaveId || !/^[a-zA-Z0-9_-]{3,300}$/.test(leaveId)) {
         sendJson(res, 400, { error: 'Field "leaveId" wajib diisi dengan format valid.' }, corsOrigin);
         return;
       }
@@ -510,16 +413,16 @@ const server = http.createServer(async (req, res) => {
       }
 
       // Verifikasi hak akses dokumen izin di Firestore
-      const leaveFields = await readFirestoreDoc(`sprint2Data/app/leaveRequests/${encodeURIComponent(leaveId)}`, idToken);
+      const leaveFields = await readFirestoreDoc(`permissions/${encodeURIComponent(leaveId)}`, idToken);
       if (!leaveFields) {
         sendJson(res, 404, { error: 'Dokumen pengajuan izin tidak ditemukan.' }, corsOrigin);
         return;
       }
-      const docStudentUid = leaveFields.studentUid?.stringValue || '';
+      const docStudentUid = leaveFields.studentId?.stringValue || '';
       if (docStudentUid !== callerUid) {
-        const userFields = await readFirestoreDoc(`sprint2Data/app/users/${encodeURIComponent(callerUid)}`, idToken);
+        const userFields = await readFirestoreDoc(`users/${encodeURIComponent(callerUid)}`, idToken);
         const callerRole = userFields?.role?.stringValue || '';
-        if (callerRole !== 'asisten' && callerRole !== 'Asisten') {
+        if (callerRole !== 'Asisten' || leaveFields.assistantId?.stringValue !== callerUid) {
           sendJson(res, 403, { error: 'Anda tidak memiliki izin menganalisis pengajuan ini.' }, corsOrigin);
           return;
         }
@@ -542,7 +445,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       // Kirim HANYA alasan izin (tanpa identitas pribadi apa pun) ke Gemini
-      const aiResult = await classifyWithGemini(rawReason, state.model);
+      const aiResult = await classifyWithGemini(leaveFields.reason.stringValue, state.model);
 
       // Simpan hasil terstruktur ke Firestore melalui akun backend tepercaya
       let persistedByBackend = false;

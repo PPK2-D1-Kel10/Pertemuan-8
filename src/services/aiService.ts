@@ -1,4 +1,4 @@
-import type { AIStatus } from '@/types';
+type AIStatus = 'success' | 'failed' | 'unavailable';
 
 export type AIClassificationResult = {
   category: string;
@@ -15,18 +15,11 @@ export type GeminiBackendHealth = {
   error?: string | null;
 };
 
-// Deteksi endpoint backend lokal Pertemuan-8 khusus Web laptop (tidak memaksa APK Android memakai localhost)
+// Deteksi endpoint proxy lokal khusus Web laptop (tidak memaksa APK Android memakai localhost)
 export function getBackendBaseUrl(): string | null {
-  const configured = process.env.EXPO_PUBLIC_BACKEND_URL || process.env.EXPO_PUBLIC_AI_API_URL;
+  const configured = process.env.EXPO_PUBLIC_AI_API_URL;
   if (configured && configured.trim()) {
     return configured.trim().replace(/\/+$/, '').replace(/\/api\/classify$/, '');
-  }
-
-  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-    const host = window.location?.hostname;
-    if (host === 'localhost' || host === '127.0.0.1') {
-      return 'http://127.0.0.1:3002';
-    }
   }
 
   return null;
@@ -98,7 +91,7 @@ function classifyReasonLocally(reason: string): { category: string; confidence: 
  * Klasifikasi alasan izin praktikan melalui backend proxy lokal tepercaya (Gemini API alternatif).
  *
  * Keamanan:
- * - Tidak menyimpan GEMINI_API_KEY di sisi klien (hanya di backend 127.0.0.1:3002).
+ * - Tidak menyimpan GEMINI_API_KEY di sisi klien (hanya di backend 127.0.0.1:3001).
  * - Mengirim hanya teks alasan izin dan leaveId beserta Firebase ID token terverifikasi.
  * - Kegagalan AI tidak pernah membatalkan pengajuan izin; keputusan mutlak ada pada Asisten.
  */
@@ -127,7 +120,7 @@ export async function classifyLeaveReason(
 
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 22000);
+    const timeoutId = setTimeout(() => controller.abort(), 60000);
 
     const response = await fetch(`${baseUrl}/api/classify`, {
       method: 'POST',
@@ -164,8 +157,8 @@ export async function classifyLeaveReason(
       persistedByBackend: Boolean(data.persistedByBackend),
       model: data.model,
     };
-  } catch (err: any) {
-    console.warn('Komunikasi AI gagal, mengaktifkan fail-safe lokal:', err.message);
+  } catch (err: unknown) {
+    console.warn('Komunikasi AI gagal, mengaktifkan fail-safe lokal:', err instanceof Error ? err.message : 'Layanan tidak tersedia');
     const localFallback = classifyReasonLocally(cleanReason);
     return {
       ...localFallback,

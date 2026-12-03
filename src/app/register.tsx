@@ -1,5 +1,2 @@
-import RegisterScreen from '@/screens/RegisterScreen';
-
-export default function RegisterRoute() {
-  return <RegisterScreen />;
-}
+import LoginScreen from '@/screens/LoginScreen';
+export default function RegisterRoute() { return <LoginScreen initialRegistering />; }

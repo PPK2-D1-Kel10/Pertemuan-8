@@ -1,176 +1,106 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { SessionStatusBadge } from '@/components/SessionStatusBadge';
 import { Button, Card, EmptyState, Screen, StatusBadge } from '@/components/UI';
-import { useAuth } from '@/context/AuthContext';
-import { subscribeAssistantAttendance } from '@/services/attendanceService';
-import { subscribeAssistantLeaveRequests } from '@/services/leaveService';
-import { subscribeSessions } from '@/services/sessionService';
+import { useApp } from '@/context/AppContext';
 import { ds } from '@/styles/dashboard';
-import type { AttendanceRecord, LeaveRequest, PracticumSession } from '@/types';
-import { getSessionStatusLabel } from '@/types';
 
 export default function AttendanceRecapScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
-  const { user, isAssistant } = useAuth();
-
-  const [sessions, setSessions] = useState<PracticumSession[]>([]);
-  const [attendanceList, setAttendanceList] = useState<AttendanceRecord[]>([]);
-  const [leaveList, setLeaveList] = useState<LeaveRequest[]>([]);
-
+  const { state, permissions, enrollments } = useApp();
   const selectedId = Array.isArray(id) ? id[0] : id;
-
-  useEffect(() => {
-    if (!user || !isAssistant) return;
-    const unsub = subscribeSessions((list) => setSessions(list), user.uid);
-    return () => unsub();
-  }, [user, isAssistant]);
-
-  const sessionIdsKey = useMemo(() => sessions.map((s) => s.id).join(','), [sessions]);
-
-  useEffect(() => {
-    if (!user || !isAssistant || !sessions.length) {
-      return;
-    }
-    const ids = sessions.map((s) => s.id);
-    const unsub = subscribeAssistantAttendance(ids, (list) => setAttendanceList(list));
-    return () => unsub();
-  }, [user, isAssistant, sessionIdsKey, sessions]);
-
-  useEffect(() => {
-    if (!user || !isAssistant) return;
-    const unsub = subscribeAssistantLeaveRequests((list) => setLeaveList(list));
-    return () => unsub();
-  }, [user, isAssistant]);
-
-  if (!isAssistant) {
-    return (
-      <Screen title="Rekap Kehadiran" subtitle="Rekapitulasi presensi praktikum.">
-        <EmptyState message="Rekap presensi hanya dapat diakses oleh Asisten Praktikum." />
-      </Screen>
-    );
-  }
-
-  const displayedSessions = sessions.filter((s) => !selectedId || s.id === selectedId);
-  const effectiveAttendance = sessions.length ? attendanceList : [];
-  const relevantAttendance = effectiveAttendance.filter((r) => displayedSessions.some((s) => s.id === r.sessionId));
-  const relevantLeaves = leaveList.filter(
-    (l) => l.status === 'approved' && displayedSessions.some((s) => s.id === l.sessionId)
-  );
+  const sessions = state.sessions.filter((session) => !selectedId || session.id === selectedId);
+  const sessionIds = new Set(sessions.map((session) => session.id));
+  const records = state.attendance.filter((record) => sessionIds.has(record.sessionId));
 
   return (
-    <Screen
-      title="Rekap Presensi Praktikan"
-      subtitle="Rekap kehadiran tervalidasi lokasi, jarak, dan izin yang disetujui secara real-time."
-    >
-      <View style={ds.stats}>
-        <View style={ds.stat}>
-          <Text style={ds.statNumber}>{displayedSessions.length}</Text>
-          <Text style={ds.statLabel}>Sesi Ditampilkan</Text>
-        </View>
-        <View style={ds.stat}>
-          <Text style={ds.statNumber}>{relevantAttendance.length}</Text>
-          <Text style={ds.statLabel}>Total Hadir</Text>
-        </View>
-        <View style={ds.stat}>
-          <Text style={ds.statNumber}>{relevantLeaves.length}</Text>
-          <Text style={ds.statLabel}>Izin Disetujui</Text>
-        </View>
-      </View>
-
-      {displayedSessions.length ? (
-        displayedSessions.map((session) => {
-          const sessionRecords = attendanceList.filter((r) => r.sessionId === session.id);
-          const sessionLeaves = leaveList.filter((l) => l.sessionId === session.id && l.status === 'approved');
-          const statusLabel = getSessionStatusLabel(session.status);
-
-          return (
-            <Card key={session.id}>
-              <View style={ds.sessionHeader}>
-                <View style={ds.grow}>
-                  <Text style={ds.cardTitle}>{session.practicumName}</Text>
-                  <Text style={ds.small}>
-                    {session.className} • {session.date} ({session.startTime} - {session.endTime} WIB)
-                  </Text>
-                  {session.labName ? (
-                    <Text style={ds.small}>
-                      📍 {session.labName} (Radius {session.radiusMeters ?? 100}m)
-                    </Text>
-                  ) : null}
-                </View>
-                <SessionStatusBadge status={statusLabel} />
-              </View>
-
-              <View style={ds.divider} />
-
-              <Text style={[ds.small, { fontWeight: '700' }]}>
-                Daftar Hadir Tervalidasi ({sessionRecords.length}):
-              </Text>
-              {sessionRecords.length ? (
-                sessionRecords.map((rec) => (
-                  <View
-                    key={rec.id}
-                    style={[
-                      ds.wrap,
-                      {
-                        justifyContent: 'space-between',
-                        paddingVertical: 8,
-                        borderBottomWidth: 1,
-                        borderBottomColor: '#E2E8F0',
-                      },
-                    ]}
-                  >
-                    <View style={ds.grow}>
-                      <Text style={{ fontWeight: '700', color: '#0F172A' }}>{rec.studentName}</Text>
-                      <Text style={ds.small}>
-                        Waktu: {rec.attendanceTime}
-                        {typeof rec.distanceMeters === 'number' ? ` • Jarak: ${rec.distanceMeters} m` : ''}
-                        {typeof rec.locationAccuracyMeters === 'number'
-                          ? ` • Akurasi: ±${Math.round(rec.locationAccuracyMeters)} m`
-                          : ''}
-                      </Text>
-                    </View>
-                    <View style={ds.wrap}>
-                      <StatusBadge status="Hadir" />
-                      {rec.locationValidated ? <StatusBadge status="Lokasi Terverifikasi" /> : null}
-                    </View>
-                  </View>
-                ))
-              ) : (
-                <Text style={ds.small}>Belum ada peserta tercatat hadir pada sesi ini.</Text>
-              )}
-
-              {sessionLeaves.length ? (
-                <>
-                  <Text style={[ds.small, { fontWeight: '700', marginTop: 8 }]}>
-                    Peserta Izin Disetujui ({sessionLeaves.length}):
-                  </Text>
-                  {sessionLeaves.map((leave) => (
-                    <View
-                      key={leave.id}
-                      style={[ds.row, { justifyContent: 'space-between', paddingVertical: 4 }]}
-                    >
-                      <View style={ds.grow}>
-                        <Text style={{ fontWeight: '600', color: '#0F172A' }}>{leave.studentName}</Text>
-                        <Text style={ds.small}>{leave.aiCategory || leave.reason}</Text>
-                      </View>
-                      <StatusBadge status="Diterima" />
-                    </View>
-                  ))}
-                </>
-              ) : null}
-            </Card>
-          );
-        })
+    <Screen title="Rekap kehadiran" subtitle="Lihat jumlah peserta, NIM, dan waktu presensi setiap sesi.">
+      {state.role !== 'Asisten' ? (
+        <EmptyState message="Rekap peserta hanya tersedia untuk asisten." />
       ) : (
-        <EmptyState message="Tidak ada sesi praktikum yang Anda kelola untuk ditampilkan." />
+        <>
+          <View style={ds.stats}>
+            <View style={ds.stat}>
+              <Text style={ds.statNumber}>{records.length}</Text>
+              <Text style={ds.statLabel}>Catatan kehadiran</Text>
+            </View>
+            <View style={ds.stat}>
+              <Text style={ds.statNumber}>{sessions.length}</Text>
+              <Text style={ds.statLabel}>Sesi ditampilkan</Text>
+            </View>
+          </View>
+          <Text style={ds.sectionTitle}>Pilih sesi</Text>
+          <View style={ds.filters}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: !selectedId }}
+              onPress={() => router.setParams({ id: undefined })}
+              style={[ds.filter, !selectedId && ds.filterActive]}
+            >
+              <Text style={[ds.filterText, !selectedId && ds.filterActiveText]}>Semua sesi</Text>
+            </Pressable>
+            {state.sessions.map((session) => (
+              <Pressable
+                key={session.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected: selectedId === session.id }}
+                onPress={() => router.setParams({ id: session.id })}
+                style={[ds.filter, selectedId === session.id && ds.filterActive]}
+              >
+                <Text style={[ds.filterText, selectedId === session.id && ds.filterActiveText]}>
+                  {session.practicalName} / {session.className}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          {sessions.length ? sessions.map((session) => {
+            const participants = records.filter((record) => record.sessionId === session.id);
+            const end = Date.parse(`${session.date}T${session.endTime}:00+07:00`);
+            const members = enrollments.filter(member => member.assistantId === session.assistantId && (member.createdAt?.toMillis() ?? Infinity) < end);
+            const memberIds = [...new Set([...members.map(member => member.studentId), ...participants.map(record => record.studentId)])];
+            const missing = memberIds.filter(uid => !participants.some(record => record.studentId === uid));
+            return (
+              <Card key={session.id}>
+                <Text style={ds.cardTitle}>{session.practicalName}</Text>
+                <Text style={ds.small}>{session.className} / {session.date}</Text>
+                <Text style={ds.small}>{session.startTime} - {session.endTime} WIB</Text>
+                <SessionStatusBadge status={session.status} />
+                <Text style={ds.sectionTitle}>Peserta hadir ({participants.length})</Text>
+                {participants.length ? participants.map((record) => (
+                  <View key={record.id} style={ds.column}>
+                    <View style={ds.divider} />
+                    <View style={ds.wrap}>
+                      <View style={ds.grow}>
+                        <Text style={ds.cardTitle}>{record.studentName}</Text>
+                        <Text style={ds.small}>NIM {record.studentNumber}</Text>
+                      </View>
+                      <StatusBadge status="Hadir" />
+                    </View>
+                    <Text style={ds.small}>Presensi pukul {record.attendanceTime} WIB</Text>
+                  </View>
+                )) : (
+                  <Text style={ds.subtitle}>Belum ada peserta yang melakukan presensi pada sesi ini.</Text>
+                )}
+                <Text style={ds.sectionTitle}>Peserta lainnya ({missing.length})</Text>
+                {missing.map((uid) => {
+                  const permission = permissions.find((p) => p.sessionId === session.id && p.studentId === uid);
+                  const member = members.find(item => item.studentId === uid);
+                  return <View key={uid} style={ds.column}>
+                    <Text selectable style={ds.small}>{member ? `${member.studentName} / ${member.studentNumber}` : permission ? `${permission.studentName} / ${permission.studentNumber}` : `UID: ${uid}`}</Text>
+                    <StatusBadge status={permission?.status === 'Diterima' ? 'Izin diterima' : permission ? `Izin: ${permission.status}` : session.status === 'Selesai' ? 'Tidak presensi' : 'Belum presensi'} />
+                  </View>;
+                })}
+                <Text style={ds.small}>{participants.length} hadir dari {memberIds.length} peserta terdaftar.</Text>
+                <Button label="Lihat detail sesi" variant="secondary" onPress={() => router.push({
+                  pathname: '/detail', params: { id: session.id },
+                })} />
+              </Card>
+            );
+          }) : <EmptyState message={selectedId ? 'Sesi praktikum tidak ditemukan. Pilih sesi lain atau semua sesi.' : 'Belum ada sesi praktikum untuk direkap.'} />}
+          <Text style={ds.small}>Rekap menampilkan peserta terdaftar, presensi, dan status pengajuan izin. Identitas peserta tanpa catatan ditampilkan sebagai UID.</Text>
+          <Button label="Kembali ke kelola sesi" variant="secondary" onPress={() => router.replace('/schedule')} />
+        </>
       )}
-
-      {selectedId ? (
-        <Button label="Lihat Semua Sesi" variant="secondary" onPress={() => router.replace('/history')} />
-      ) : null}
-      <Button label="Kembali ke Jadwal Sesi" variant="secondary" onPress={() => router.replace('/schedule')} />
     </Screen>
   );
 }

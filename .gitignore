@@ -6,6 +6,9 @@ node_modules/
 # Expo
 .expo/
 dist/
+dist-qr-check/
+dist-sprint2/
+dist-android-sprint2/
 web-build/
 expo-env.d.ts
 
@@ -25,9 +28,6 @@ expo-env.d.ts
 npm-debug.*
 yarn-debug.*
 yarn-error.*
-*-debug.log
-firebase-debug.log
-firestore-debug.log
 
 # macOS
 .DS_Store
@@ -36,9 +36,12 @@ firestore-debug.log
 # local env files
 .env*.local
 .env
-.config/
-*.local
-.demo-credentials.local
+functions/.env*
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+*-debug.log
+.firebase/
 
 # typescript
 *.tsbuildinfo
